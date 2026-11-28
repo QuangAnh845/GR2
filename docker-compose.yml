@@ -1,0 +1,232 @@
+name: ${COMPOSE_PROJECT_NAME:-gr2}
+
+x-airflow-common: &airflow-common
+  image: gr2-airflow:${AIRFLOW_VERSION:-2.10.5}
+  build:
+    context: .
+    dockerfile: docker/airflow/Dockerfile
+    args:
+      AIRFLOW_VERSION: ${AIRFLOW_VERSION:-2.10.5}
+      SPARK_VERSION: ${SPARK_VERSION:-3.5.9}
+      ICEBERG_VERSION: ${ICEBERG_VERSION:-1.12.0}
+      POSTGRES_JDBC_VERSION: ${POSTGRES_JDBC_VERSION:-42.7.14}
+      SPARK_PROVIDER_VERSION: ${SPARK_PROVIDER_VERSION:-4.11.3}
+  user: "${AIRFLOW_UID:-50000}:0"
+  environment: &airflow-environment
+    AIRFLOW__CORE__EXECUTOR: LocalExecutor
+    AIRFLOW__CORE__FERNET_KEY: ${AIRFLOW_FERNET_KEY:-MDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWY=}
+    AIRFLOW__CORE__LOAD_EXAMPLES: "false"
+    AIRFLOW__CORE__DAGS_ARE_PAUSED_AT_CREATION: "false"
+    AIRFLOW__DATABASE__SQL_ALCHEMY_CONN: postgresql+psycopg2://${POSTGRES_USER:-airflow}:${POSTGRES_PASSWORD:-airflow}@postgres/${POSTGRES_DB:-airflow}
+    AIRFLOW__WEBSERVER__SECRET_KEY: ${AIRFLOW_WEBSERVER_SECRET_KEY:-local-only-change-me}
+    AIRFLOW_CONN_SPARK_DEFAULT: '{"conn_type":"spark","host":"spark://spark-master","port":7077,"extra":{"deploy-mode":"client"}}'
+    AWS_ACCESS_KEY_ID: ${MINIO_ROOT_USER:-minioadmin}
+    AWS_SECRET_ACCESS_KEY: ${MINIO_ROOT_PASSWORD:-minioadmin123}
+    AWS_REGION: us-east-1
+    AWS_DEFAULT_REGION: us-east-1
+    SPARK_CONF_DIR: /opt/spark/conf
+  volumes:
+    - ./dags:/opt/airflow/dags:ro
+    - ./jobs:/opt/spark/jobs:ro
+    - ./docker/spark/spark-defaults.conf:/opt/spark/conf/spark-defaults.conf:ro
+    - airflow-logs:/opt/airflow/logs
+  networks:
+    - data-platform
+
+x-spark-common: &spark-common
+  image: gr2-spark:${SPARK_VERSION:-3.5.9}-iceberg-${ICEBERG_VERSION:-1.12.0}
+  build:
+    context: .
+    dockerfile: docker/spark/Dockerfile
+    args:
+      SPARK_VERSION: ${SPARK_VERSION:-3.5.9}
+      ICEBERG_VERSION: ${ICEBERG_VERSION:-1.12.0}
+      POSTGRES_JDBC_VERSION: ${POSTGRES_JDBC_VERSION:-42.7.14}
+  environment: &spark-environment
+    AWS_ACCESS_KEY_ID: ${MINIO_ROOT_USER:-minioadmin}
+    AWS_SECRET_ACCESS_KEY: ${MINIO_ROOT_PASSWORD:-minioadmin123}
+    AWS_REGION: us-east-1
+    AWS_DEFAULT_REGION: us-east-1
+    SPARK_NO_DAEMONIZE: "true"
+  volumes:
+    - ./jobs:/opt/spark/jobs:ro
+  networks:
+    - data-platform
+
+services:
+  minio:
+    image: gr2-minio:${MINIO_VERSION:-RELEASE.2025-04-22T22-12-26Z}
+    build:
+      context: .
+      dockerfile: docker/minio/Dockerfile
+      args:
+        MINIO_VERSION: ${MINIO_VERSION:-RELEASE.2025-04-22T22-12-26Z}
+    command: server /data --console-address ":9001"
+    environment:
+      MINIO_ROOT_USER: ${MINIO_ROOT_USER:-minioadmin}
+      MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD:-minioadmin123}
+    ports:
+      - "${MINIO_API_PORT:-19000}:9000"
+      - "${MINIO_CONSOLE_PORT:-19001}:9001"
+    volumes:
+      - minio-data:/data
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:9000/minio/health/live"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+      start_period: 10s
+    restart: unless-stopped
+    networks:
+      - data-platform
+
+  minio-init:
+    image: gr2-minio-init:${BOTO3_VERSION:-1.40.61}
+    build:
+      context: .
+      dockerfile: docker/minio/Dockerfile.init
+      args:
+        BOTO3_VERSION: ${BOTO3_VERSION:-1.40.61}
+    environment:
+      MINIO_ROOT_USER: ${MINIO_ROOT_USER:-minioadmin}
+      MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD:-minioadmin123}
+    depends_on:
+      minio:
+        condition: service_healthy
+    restart: "no"
+    networks:
+      - data-platform
+
+  spark-master:
+    <<: *spark-common
+    command:
+      - /opt/spark/bin/spark-class
+      - org.apache.spark.deploy.master.Master
+      - --host
+      - spark-master
+      - --port
+      - "7077"
+      - --webui-port
+      - "8080"
+    ports:
+      - "${SPARK_MASTER_UI_PORT:-18082}:8080"
+    depends_on:
+      minio-init:
+        condition: service_completed_successfully
+      postgres:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://localhost:8080/"]
+      interval: 10s
+      timeout: 5s
+      retries: 20
+      start_period: 10s
+    restart: unless-stopped
+
+  spark-worker:
+    <<: *spark-common
+    command:
+      - /opt/spark/bin/spark-class
+      - org.apache.spark.deploy.worker.Worker
+      - spark://spark-master:7077
+      - --cores
+      - "${SPARK_WORKER_CORES:-2}"
+      - --memory
+      - "${SPARK_WORKER_MEMORY:-2g}"
+      - --webui-port
+      - "8081"
+    ports:
+      - "${SPARK_WORKER_UI_PORT:-18083}:8081"
+    depends_on:
+      spark-master:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://localhost:8081/"]
+      interval: 10s
+      timeout: 5s
+      retries: 20
+      start_period: 10s
+    restart: unless-stopped
+
+  postgres:
+    image: ${POSTGRES_IMAGE:-postgres:16.11-alpine}
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-airflow}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-airflow}
+      POSTGRES_DB: ${POSTGRES_DB:-airflow}
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+      - ./docker/postgres/init-iceberg.sql:/docker-entrypoint-initdb.d/10-init-iceberg.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+      start_period: 5s
+    restart: unless-stopped
+    networks:
+      - data-platform
+
+  airflow-init:
+    <<: *airflow-common
+    entrypoint: /bin/bash
+    command:
+      - -c
+      - |
+        set -e
+        airflow db migrate
+        airflow users create \
+          --username "${AIRFLOW_ADMIN_USER:-airflow}" \
+          --password "${AIRFLOW_ADMIN_PASSWORD:-airflow}" \
+          --firstname Local \
+          --lastname Admin \
+          --role Admin \
+          --email "${AIRFLOW_ADMIN_EMAIL:-airflow@example.com}" || true
+    depends_on:
+      postgres:
+        condition: service_healthy
+    restart: "no"
+
+  airflow-webserver:
+    <<: *airflow-common
+    command: webserver
+    ports:
+      - "${AIRFLOW_WEBSERVER_PORT:-18080}:8080"
+    depends_on:
+      airflow-init:
+        condition: service_completed_successfully
+      spark-master:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "curl", "--fail", "http://localhost:8080/health"]
+      interval: 10s
+      timeout: 5s
+      retries: 30
+      start_period: 30s
+    restart: unless-stopped
+
+  airflow-scheduler:
+    <<: *airflow-common
+    command: scheduler
+    depends_on:
+      airflow-init:
+        condition: service_completed_successfully
+      spark-worker:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "airflow jobs check --job-type SchedulerJob --hostname \"$${HOSTNAME}\""]
+      interval: 15s
+      timeout: 10s
+      retries: 20
+      start_period: 30s
+    restart: unless-stopped
+
+networks:
+  data-platform:
+    name: ${COMPOSE_PROJECT_NAME:-gr2}-network
+    driver: bridge
+
+volumes:
+  minio-data:
+  postgres-data:
+  airflow-logs:

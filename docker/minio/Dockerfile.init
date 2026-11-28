@@ -1,0 +1,10 @@
+FROM python:3.12-alpine
+
+ARG BOTO3_VERSION=1.40.61
+
+RUN pip install --no-cache-dir "boto3==${BOTO3_VERSION}"
+
+COPY docker/minio/init.py /init.py
+
+USER 65534
+ENTRYPOINT ["python", "/init.py"]
