@@ -20,7 +20,7 @@ create-tables:
 		--master spark://spark-master:7077 \
 		--conf spark.driver.host=spark-master \
 		--conf spark.driver.bindAddress=0.0.0.0 \
-		/opt/spark/jobs/create_tables.py
+		/opt/spark/scripts/create_tables.py
 
 clean:
 	docker compose down --volumes --remove-orphans
