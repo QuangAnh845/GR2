@@ -2,6 +2,14 @@ from pyspark.sql import SparkSession
 
 
 SCHEMAS = {
+    "backtest_results": ("""
+        run_id STRING, rule_version STRING, period_start DATE, period_end DATE,
+        segment STRING, days INT, trade_count INT, win_rate DOUBLE,
+        total_return DOUBLE, annualized_return DOUBLE, max_drawdown DOUBLE,
+        average_trade_return DOUBLE, profit_factor DOUBLE, buy_hold_return DOUBLE,
+        final_equity DOUBLE, capital DOUBLE, fee DOUBLE, train_fraction DOUBLE,
+        delay_days INT, data_source STRING, note STRING, trades STRING, created_at TIMESTAMP
+    """, None),
     "bitcoin_signals": ("""
         open_time TIMESTAMP NOT NULL, `interval` STRING NOT NULL,
         signal STRING, score INT, agree_count INT, total_rules INT,

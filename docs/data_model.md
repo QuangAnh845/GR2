@@ -198,7 +198,64 @@ One decision per (strategy, open_time).
 | reason | STRING | Rule that produced the decision |
 | generated_at | TIMESTAMP | Decision generation time |
 
-## crypto.backtest
+## crypto.backtest_results
+
+Run after refreshing daily candles and signals. Each invocation appends a
+new run. The defaults below are also the settings used for validation.
+
+```powershell
+docker compose exec -T spark-master /opt/spark/bin/spark-submit --master 'local[2]' /opt/spark/src/spark_jobs/run_backtest.py --capital 10000 --fee 0.001 --train-fraction 0.70 --delay-days 1
+python -m pytest -q tests/test_backtest.py
+```
+
+Input is a continuous UTC daily series with one signal version. The close
+of day t determines the order at the open of t+1. A longer configured
+delay moves execution to a later open. Orders beyond a segment are ignored.
+BUY when flat purchases cash / (open × (1 + fee)) BTC. SELL when long
+realizes units × open × (1 − fee). HOLD and repeated entries/exits do
+nothing. No leverage, shorts, partial sizing, interest, slippage or spread.
+Liquidate any remaining position at the last close with the same exit fee.
+Buy-and-hold enters at the first open and exits at the last close with
+identical sizing and fees.
+
+Each segment starts flat with fresh capital. The first floor(70% of days)
+forms train, the remainder test, with at least one day each. One day yields
+only all. No orders or positions cross the split. Historical indicator
+state remains available. Split trade counts need not add to the full count.
+No rules are fitted or optimized. Daily close marks include paid fees,
+and the last mark includes liquidation. Intraday drawdowns are excluded.
+
+| Column | Type | Meaning |
+| --- | --- | --- |
+| run_id | STRING | UUID shared by segments |
+| rule_version | STRING | Exact input signal version |
+| period_start, period_end | DATE | Inclusive UTC candle dates |
+| segment | STRING | all, train or test |
+| days | INT | Daily observations |
+| trade_count | INT | Closed round trips, including terminal liquidation |
+| win_rate | DOUBLE | Fraction of trades with positive net P&L, null without trades |
+| total_return | DOUBLE | Final equity / capital − 1 |
+| annualized_return | DOUBLE | (1 + total return) raised to 365 / days, minus one |
+| max_drawdown | DOUBLE | Largest fractional decline from running peak including starting capital |
+| average_trade_return | DOUBLE | Arithmetic mean of net trade returns, null without trades |
+| profit_factor | DOUBLE | Sum of net gains / absolute sum of net losses, null without losses |
+| buy_hold_return | DOUBLE | Passive net return over identical dates |
+| final_equity, capital | DOUBLE | Ending and starting USDT |
+| fee, train_fraction | DOUBLE | Per-side fee and training share as fractions |
+| delay_days | INT | Days from signal date to execution date, minimum one |
+| data_source | STRING | Input provenance |
+| note | STRING | Underperformance or insufficient history notice |
+| trades | STRING | JSON array of completed trades |
+| created_at | TIMESTAMP | Run time in UTC |
+
+Chart files are JSON arrays under
+`s3://serving/backtests/<run_id>/<segment>/`. Each `trades.json` object
+contains entry_date, entry_price, entry_fee, units, cost, exit_date,
+exit_price, exit_fee, exit_reason (SELL or FINAL_CLOSE), pnl and
+trade_return. Each `equity_curve.json` point contains date, equity and
+buy_hold. Dates are ISO UTC days, amounts USDT, units BTC, returns fractions.
+
+## crypto.backtest (legacy schema)
 
 One summary per run_id.
 
