@@ -1,6 +1,6 @@
 # Crypto lakehouse
 
-The default Iceberg catalog is `lakehouse`. All five tables use Iceberg v2
+The default Iceberg catalog is `lakehouse`. All tables use Iceberg v2
 and Parquet with Zstandard compression. Timestamps are UTC. Minute tables
 use hidden `days(open_time)` partitions. Keys below are logical keys, not
 Iceberg uniqueness constraints. The asset is always Binance spot BTCUSDT.
@@ -37,7 +37,96 @@ Input errors before the merge do not create audit rows.
 | status | STRING | PASS for all 1,440 minutes and no table-wide duplicates, otherwise FAIL |
 | checked_at | TIMESTAMP | Check execution time |
 
-## crypto.indicators
+## crypto.bitcoin_ohlc_5m, crypto.bitcoin_ohlc_1h, crypto.bitcoin_ohlc_1d
+
+One row per open_time, partitioned by UTC day. Windows start on multiples
+of five minutes, the hour or midnight. Each half-open window must have
+ended by job start and contain exactly one aligned row for every minute.
+Labels are opening times. Values become available only at window end.
+
+| Column | Type | Meaning |
+| --- | --- | --- |
+| open_time | TIMESTAMP | Window start |
+| open | DOUBLE | Earliest minute open in USDT |
+| high | DOUBLE | Maximum high |
+| low | DOUBLE | Minimum low |
+| close | DOUBLE | Latest minute close |
+| volume | DOUBLE | Total BTC volume |
+
+## crypto.bitcoin_indicators
+
+Keyed by (interval, open_time), partitioned by month. Calculations use
+completed candles in chronological order, skipping missing windows.
+No future candle is consulted. Numeric warm-up values are NULL.
+
+| Column | Type | Meaning |
+| --- | --- | --- |
+| interval | STRING | 1h or 1d |
+| open_time | TIMESTAMP | Corresponding OHLC start |
+| close | DOUBLE | Closing USDT price |
+| ema_20 | DOUBLE | 20-close EMA |
+| ema_50 | DOUBLE | 50-close EMA |
+| ema_200 | DOUBLE | 200-close EMA |
+| rsi_14 | DOUBLE | Wilder relative strength, 0–100 |
+| macd | DOUBLE | EMA12 minus EMA26 |
+| macd_signal | DOUBLE | EMA9 of valid MACD values, first available on candle 34 |
+| macd_hist | DOUBLE | MACD minus signal |
+| bb_mid | DOUBLE | Mean of the latest 20 closes |
+| bb_upper | DOUBLE | Mid plus two population standard deviations (ddof=0) |
+| bb_lower | DOUBLE | Mid minus two population standard deviations |
+| atr_14 | DOUBLE | Wilder average of 14 true ranges |
+| volume_sma_20 | DOUBLE | Mean BTC volume of the latest 20 candles |
+| trend | STRING | UPTREND, DOWNTREND or SIDEWAYS |
+
+EMA(N) starts at the arithmetic mean of the first N valid observations.
+Then add 2/(N+1) times (current observation minus previous EMA).
+Wilder uses the same seed and gain 1/14. RSI starts with 14 close changes
+on candle 15 and equals 100 × smoothed gain / (smoothed gain + smoothed
+absolute loss), or 50 when both are zero. True range is high minus low on
+the first candle, then max(high, previous close) minus min(low, previous close).
+
+UPTREND requires close > EMA50 > EMA200 and EMA50 rising strictly more
+than 0.1% over five candles. DOWNTREND reverses both comparisons and
+requires a fall greater than 0.1%. All other cases, including insufficient
+history, use SIDEWAYS.
+
+## crypto.bitcoin_levels
+
+Same monthly partition and key as bitcoin_indicators. Each row describes
+levels known at that candle's close.
+
+| Column | Type | Meaning |
+| --- | --- | --- |
+| interval | STRING | 1h or 1d |
+| open_time | TIMESTAMP | Start of the candle at which levels were evaluated |
+| support | ARRAY<DOUBLE> | Cluster means of confirmed swing lows in USDT |
+| resistance | ARRAY<DOUBLE> | Cluster means of confirmed swing highs in USDT |
+
+A pivot must beat all three neighbors on each side strictly. It appears
+only when the third subsequent candle closes. Use confirmations from the
+last 200 candles. Group sorted prices within 0.5% of each group's minimum,
+rank by descending count then ascending price and retain three per side.
+Empty arrays mean no confirmations. Override with --swing-window,
+--tolerance (fraction) and --limit. Rebuild all dates after rule changes.
+
+Run the following in PowerShell after loading minutes. Omit --date for
+initialization, or repeat it for each affected UTC date.
+
+```powershell
+docker compose up -d spark-master
+docker compose exec -T spark-master /opt/spark/bin/spark-submit --master 'local[2]' /opt/spark/src/spark_jobs/build_ohlc_indicators.py --date 2025-01-31
+docker compose exec -T spark-master /opt/spark/bin/spark-submit --master 'local[2]' /opt/spark/tests/test_ohlc.py
+python -m pytest -q tests/test_analytics.py
+```
+
+Spark aggregates only selected minute partitions. The driver replays ordered
+hourly and daily history (10,000 candles per 400 days for one asset) in
+pure Python to preserve exact recursive seeds across partition boundaries.
+Corrections can affect all later values. MERGE compares the suffix from
+the earliest affected day, skips equal rows and removes stale results.
+Revisit driver memory and checkpoint recursive state before scaling to many assets.
+
+## crypto.indicators (legacy schema, unused by the analytics job)
 
 One row per open_time. Use closing prices through that candle and nulls
 until each indicator has enough history.

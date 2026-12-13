@@ -29,6 +29,7 @@ x-airflow-common: &airflow-common
     - ./dags:/opt/airflow/dags:ro
     - ./jobs:/opt/spark/jobs:ro
     - ./src/spark_jobs:/opt/spark/src/spark_jobs:ro
+    - ./src/analytics:/opt/spark/src/analytics:ro
     - ./scripts:/opt/spark/scripts:ro
     - ./docker/spark/spark-defaults.conf:/opt/spark/conf/spark-defaults.conf:ro
     - airflow-logs:/opt/airflow/logs
@@ -53,6 +54,7 @@ x-spark-common: &spark-common
   volumes:
     - ./jobs:/opt/spark/jobs:ro
     - ./src/spark_jobs:/opt/spark/src/spark_jobs:ro
+    - ./src/analytics:/opt/spark/src/analytics:ro
     - ./scripts:/opt/spark/scripts:ro
     - ./tests:/opt/spark/tests:ro
   networks:

@@ -2,6 +2,21 @@ from pyspark.sql import SparkSession
 
 
 SCHEMAS = {
+    **{f"bitcoin_ohlc_{period}": ("""
+        open_time TIMESTAMP NOT NULL, open DOUBLE, high DOUBLE, low DOUBLE,
+        close DOUBLE, volume DOUBLE
+    """, "days(open_time)") for period in ("5m", "1h", "1d")},
+    "bitcoin_indicators": ("""
+        `interval` STRING NOT NULL, open_time TIMESTAMP NOT NULL, close DOUBLE,
+        ema_20 DOUBLE, ema_50 DOUBLE, ema_200 DOUBLE, rsi_14 DOUBLE,
+        macd DOUBLE, macd_signal DOUBLE, macd_hist DOUBLE, bb_mid DOUBLE,
+        bb_upper DOUBLE, bb_lower DOUBLE, atr_14 DOUBLE, volume_sma_20 DOUBLE,
+        trend STRING
+    """, "months(open_time)"),
+    "bitcoin_levels": ("""
+        `interval` STRING NOT NULL, open_time TIMESTAMP NOT NULL,
+        support ARRAY<DOUBLE>, resistance ARRAY<DOUBLE>
+    """, "months(open_time)"),
     "bitcoin": ("""
         open_time TIMESTAMP NOT NULL, open DOUBLE, high DOUBLE, low DOUBLE,
         close DOUBLE, volume DOUBLE, close_time TIMESTAMP, quote_volume DOUBLE,
