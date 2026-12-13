@@ -141,7 +141,52 @@ until each indicator has enough history.
 | macd_signal | DOUBLE | 9-period EMA of MACD |
 | computed_at | TIMESTAMP | Calculation time |
 
-## crypto.signals
+## crypto.bitcoin_signals
+
+One decision per (interval, open_time), partitioned by UTC month. The
+opening timestamp labels the candle. Decisions are available only after
+the candle closes. Run after refreshing OHLC and indicators.
+
+| Column | Type | Meaning |
+| --- | --- | --- |
+| open_time | TIMESTAMP | Candle start in UTC |
+| interval | STRING | 1d by default, optionally also 1h |
+| signal | STRING | BUY, SELL or HOLD |
+| score | INT | Sum of five directional votes |
+| agree_count | INT | Available votes matching BUY (+1), SELL (−1) or HOLD (0) |
+| total_rules | INT | Five directional rules, including those warming up |
+| reasons | ARRAY<STRING> | Five Vietnamese explanations and one volume note |
+| rule_version | STRING | Rules and threshold, e.g. v1-T3 |
+| created_at | TIMESTAMP | Creation or last change of the decision row |
+
+Version v1 compares each candle with the previous completed candle of
+the same interval. Missing inputs contribute zero without counting as
+agreement. A displayed N/M is a vote count, not a profit probability.
+
+1. EMA20 above/below EMA50 votes +1/−1. Flag a fresh cross if the prior
+   ordering was opposite or equal. Equality now is neutral.
+2. Close above/below EMA200 votes +1/−1. Equality is neutral.
+3. Rising RSI still below 30 votes +1. Falling RSI still above 70 votes −1.
+4. A positive and increasing MACD histogram votes +1. Negative and decreasing votes −1.
+5. A close above the upper band in UPTREND votes +1. A close below the lower
+   band in DOWNTREND votes −1. All other cases for rules 3–5 are neutral.
+6. Volume strictly above its 20-candle mean confirms the sign of a nonzero
+   score without adding a vote.
+
+SignalConfig defaults to T=3. Scores at least T give BUY, at most −T give
+SELL, otherwise HOLD. A rebuild replaces changed decisions for selected
+intervals, including when T changes. Unchanged rows retain created_at.
+
+```powershell
+docker compose exec -T spark-master /opt/spark/bin/spark-submit --master 'local[2]' /opt/spark/src/spark_jobs/build_signals.py --threshold 3 --include-hourly
+docker compose exec -T spark-master /opt/spark/bin/spark-submit --master 'local[2]' /opt/spark/src/spark_jobs/build_signals.py --show-only --latest
+python -m pytest -q tests/test_signals.py
+```
+
+Use --latest 10 to print ten rows per selected interval. A daily-only
+build leaves hourly rows untouched.
+
+## crypto.signals (legacy schema)
 
 One decision per (strategy, open_time).
 

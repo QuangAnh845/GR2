@@ -27,7 +27,7 @@ def aggregate(minutes, size, cutoff):
             .selectExpr("window.start AS open_time", "open", "high", "low", "close", "volume"))
 
 
-def merge(spark, table, frame, scope, keys):
+def merge(spark, table, frame, scope, keys, ignore_changes=()):
     # Remove stale windows too, for example when a previously loaded minute disappears.
     current = spark.table(table).where(scope)
     frame = frame.cache()
@@ -39,7 +39,8 @@ def merge(spark, table, frame, scope, keys):
         changes.createOrReplaceTempView("candle_changes")
         match = " AND ".join(f"t.`{k}` = s.`{k}`" for k in keys)
         cols = [f"`{c}`" for c in frame.columns]
-        equal = " AND ".join(f"t.{c} <=> s.{c}" for c in cols)
+        equal = " AND ".join(f"t.`{c}` <=> s.`{c}`" for c in frame.columns
+                             if c not in ignore_changes)
         updates = ", ".join(f"{c} = s.{c}" for c in cols)
         values = ", ".join(f"s.{c}" for c in cols)
         spark.sql(f"""
