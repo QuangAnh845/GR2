@@ -25,8 +25,12 @@ x-airflow-common: &airflow-common
     AWS_REGION: us-east-1
     AWS_DEFAULT_REGION: us-east-1
     SPARK_CONF_DIR: /opt/spark/conf
+    PYTHONPATH: /opt/spark
+    BITCOIN_CATCHUP: ${BITCOIN_CATCHUP:-false}
   volumes:
     - ./dags:/opt/airflow/dags:ro
+    - ./src/ingest:/opt/spark/src/ingest:ro
+    - ./tests:/opt/spark/tests:ro
     - ./jobs:/opt/spark/jobs:ro
     - ./src/spark_jobs:/opt/spark/src/spark_jobs:ro
     - ./src/analytics:/opt/spark/src/analytics:ro

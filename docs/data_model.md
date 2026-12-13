@@ -25,7 +25,9 @@ One row per minute, merged by open_time.
 
 ## crypto.pipeline_audit
 
-Append one row per completed post-merge check, including repeated loads.
+Standalone loads append one row per completed post-merge check. Airflow
+records a row only when the latest status or count for that day differs
+or no check exists, so retries do not duplicate the same result.
 A failed check records FAIL and raises with the missing UTC minutes.
 The merge and audit are separate commits. Check failures do not roll back data.
 Input errors before the merge do not create audit rows.
@@ -200,8 +202,9 @@ One decision per (strategy, open_time).
 
 ## crypto.backtest_results
 
-Run after refreshing daily candles and signals. Each invocation appends a
-new run. The defaults below are also the settings used for validation.
+Run after refreshing daily candles and signals. Each standalone invocation
+appends a new run. Airflow merges by weekly-YYYY-MM-DD and segment using
+only data through that Sunday. The defaults below are also the settings used for validation.
 
 ```powershell
 docker compose exec -T spark-master /opt/spark/bin/spark-submit --master 'local[2]' /opt/spark/src/spark_jobs/run_backtest.py --capital 10000 --fee 0.001 --train-fraction 0.70 --delay-days 1

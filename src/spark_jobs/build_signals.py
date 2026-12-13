@@ -13,7 +13,7 @@ from analytics.signals import SignalConfig, signals
 TABLE = "crypto.bitcoin_signals"
 
 
-def build(spark, config):
+def build(spark, config, start=None):
     spark.conf.set("spark.sql.session.timeZone", "UTC")
     create_tables(spark)
     periods = ["1d", "1h"] if config.include_hourly else ["1d"]
@@ -28,12 +28,16 @@ def build(spark, config):
                 .withColumn("epoch", F.unix_seconds("open_time"))
                 .orderBy("open_time").collect())
         for row, decision in zip(rows, signals((r.asDict() for r in rows), config)):
-            output.append(dict(open_time=datetime.fromtimestamp(row.epoch, timezone.utc),
-                               interval=period, **decision))
+            stamp = datetime.fromtimestamp(row.epoch, timezone.utc)
+            if start is None or stamp.date() >= start:
+                output.append(dict(open_time=stamp, interval=period, **decision))
 
     schema = spark.table(TABLE).drop("created_at").schema
     frame = spark.createDataFrame(output, schema).withColumn("created_at", F.current_timestamp())
-    merge(spark, TABLE, frame, F.col("interval").isin(periods),
+    scope = F.col("interval").isin(periods)
+    if start is not None:
+        scope = scope & (F.to_date("open_time") >= start)
+    merge(spark, TABLE, frame, scope,
           ["interval", "open_time"], ignore_changes=("created_at",))
 
 

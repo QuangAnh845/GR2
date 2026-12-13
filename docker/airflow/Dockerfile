@@ -33,3 +33,10 @@ RUN pip install --no-cache-dir \
 
 ENV JAVA_HOME=/usr/lib/jvm/java-17-openjdk-amd64
 ENV PATH="/home/airflow/.local/bin:${PATH}"
+
+# The Airflow client driver needs the same S3A connector as the Spark worker.
+RUN jars="$(python -c 'import pathlib,pyspark; print(pathlib.Path(pyspark.__file__).parent / "jars")')" \
+    && curl -fsSL --retry 3 -o "$jars/hadoop-aws.jar" \
+      https://repo.maven.apache.org/maven2/org/apache/hadoop/hadoop-aws/3.3.4/hadoop-aws-3.3.4.jar \
+    && curl -fsSL --retry 3 -o "$jars/aws-java-sdk-bundle.jar" \
+      https://repo.maven.apache.org/maven2/com/amazonaws/aws-java-sdk-bundle/1.12.262/aws-java-sdk-bundle-1.12.262.jar

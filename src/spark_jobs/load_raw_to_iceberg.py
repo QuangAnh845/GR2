@@ -9,7 +9,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "scripts"))
 from create_tables import create_tables
 
 
-def audit(spark, day):
+def audit(spark, day, scheduled=False):
     table = spark.table("crypto.bitcoin")
     daily = table.where(F.col("open_time").cast("date") == day)
     stats = daily.agg(
@@ -27,9 +27,17 @@ def audit(spark, day):
     valid = (stats.rows == 1440 and not gaps and duplicate is None
              and stats.first == f"{day} 00:00:00" and stats.last == f"{day} 23:59:00")
     status = "PASS" if valid else "FAIL"
+    # Standalone runs retain their audit trail. A retry of the same daily
+    # result should not create another identical audit record.
+    guard = f"""WHERE NOT EXISTS (
+        SELECT 1 FROM (SELECT status, `rows` FROM crypto.pipeline_audit
+            WHERE `date` = DATE '{day}' ORDER BY checked_at DESC LIMIT 1) last_check
+        WHERE last_check.status = '{status}' AND last_check.`rows` = {stats.rows}
+    )""" if scheduled else ""
     spark.sql(f"""
         INSERT INTO crypto.pipeline_audit
         SELECT DATE '{day}', CAST({stats.rows} AS BIGINT), '{status}', current_timestamp()
+        {guard}
     """)
     print(f"date={day} rows={stats.rows} status={status} min={stats.first} "
           f"max={stats.last} gaps={gaps} duplicate={duplicate}", flush=True)
@@ -38,7 +46,7 @@ def audit(spark, day):
     return stats.rows
 
 
-def load_day(spark, day, root="s3a://raw/binance/BTCUSDT/1m"):
+def load_day(spark, day, root="s3a://raw/binance/BTCUSDT/1m", scheduled=False):
     spark.conf.set("spark.sql.session.timeZone", "UTC")
     create_tables(spark)
     if root.startswith("s3a://"):
@@ -66,7 +74,7 @@ def load_day(spark, day, root="s3a://raw/binance/BTCUSDT/1m"):
         WHEN MATCHED THEN UPDATE SET *
         WHEN NOT MATCHED THEN INSERT *
     """)
-    return audit(spark, day)
+    return audit(spark, day, scheduled=scheduled)
 
 
 if __name__ == "__main__":
