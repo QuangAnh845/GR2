@@ -5,6 +5,18 @@ and Parquet with Zstandard compression. Timestamps are UTC. Minute tables
 use hidden `days(open_time)` partitions. Keys below are logical keys, not
 Iceberg uniqueness constraints. The asset is always Binance spot BTCUSDT.
 
+The authoritative DDL is [scripts/create_tables.py](../scripts/create_tables.py).
+Nine tables are used by the pipeline. The three legacy tables are created
+for compatibility and remain empty on a fresh deployment. A standalone smoke
+test may create a separate table outside that set. See the [review counts](integration.md).
+
+New tables explicitly disable Spark fanout writes so that a multi-day merge
+does not keep a Parquet writer open for every active partition. The range
+loader checks the timestamp against each input path's date and merges the
+requested days together. It checks global uniqueness once per batch and
+counts distinct aligned minutes for each day. Failures include exact missing
+timestamps. The audit is committed separately from the merge.
+
 ## crypto.bitcoin
 
 One row per minute, merged by open_time.
@@ -202,6 +214,7 @@ One decision per (strategy, open_time).
 
 ## crypto.backtest_results
 
+See [backtest assumptions](backtest.md) and [indicator and signal rules](rules.md).
 Run after refreshing daily candles and signals. Each standalone invocation
 appends a new run. Airflow merges by weekly-YYYY-MM-DD and segment using
 only data through that Sunday. The defaults below are also the settings used for validation.

@@ -8,14 +8,17 @@ theo lịch lúc 00:10 ngày 01/02 xử lý nến ngày 31/01. DAG lấy ngày t
 ## Khởi động
 
 ```powershell
-docker compose build airflow-scheduler
-docker compose up -d airflow-scheduler airflow-webserver
+if (-not (Test-Path .env)) { Copy-Item .env.example .env }
+docker compose up -d
+docker compose ps -a
+docker compose exec -T spark-master /opt/spark/bin/spark-submit --master spark://spark-master:7077 --conf spark.driver.host=spark-master --conf spark.driver.bindAddress=0.0.0.0 /opt/spark/scripts/create_tables.py
 docker compose exec -T airflow-scheduler airflow dags list
 docker compose exec -T airflow-scheduler airflow dags list-import-errors
 ```
 
-Khi triển khai lần đầu, chạy `docker compose build` để tạo cả ảnh Spark
-và MinIO. Địa chỉ giao diện và tài khoản cục bộ nằm trong
+Chờ bảy dịch vụ dài hạn healthy và hai job init thoát mã 0 trước khi
+gửi lệnh Spark hoặc Airflow. Nếu đã có image cũ, chạy `docker compose up -d --build`.
+Địa chỉ giao diện và tài khoản cục bộ nằm trong
 [architecture.md](architecture.md). Kiểm tra DAG đã bật trên giao diện.
 Mặc định `BITCOIN_CATCHUP=false`. Để chạy bù toàn bộ lịch từ 01/01/2024,
 đặt `BITCOIN_CATCHUP=true` trong `.env`, sau đó chạy lại lệnh
@@ -57,6 +60,33 @@ Chỉ xuất JSON cho các ngày được yêu cầu. Khi sửa lịch sử, m�
 `end_date` đến ngày cuối cần xuất lại. Backfill không chạy backtest tuần.
 Muốn cập nhật kết quả tuần, chạy lại DAG ngày cho Chủ nhật tương ứng.
 
+Khi mới khởi động, scheduler có thể chạy ngày gần nhất trước khi nạp
+lịch sử. Chờ lần chạy đó kết thúc. Ví dụ để tái hiện đợt kiểm tra, chọn
+`2025-11-21` đến `2026-12-25` trong bitcoin_backfill. Khi đã đủ lịch sử,
+chạy DAG ngày cho Chủ nhật 20/12 rồi chạy lại ngày 26/12. Nếu ngày mới
+nhất của hệ thống khác ví dụ trên, hãy chọn khoảng liên tục đến hôm qua
+UTC. Tránh khoảng trống giữa lịch sử và ngày mới nhất.
+
+### Bảng tạo trước bản sửa lỗi bộ nhớ
+
+`CREATE TABLE IF NOT EXISTS` giữ thuộc tính cũ. Nếu executor thoát mã 52
+với `FanoutWriter` và `Java heap space`, đợi job dừng, rồi chạy đoạn sau
+một lần cho các bảng phân vùng hiện có. Bảng tạo mới đã tắt fanout.
+
+```powershell
+@'
+import sys
+sys.path.insert(0, "/opt/spark/scripts")
+from create_tables import SCHEMAS
+from pyspark.sql import SparkSession
+spark = SparkSession.builder.master("local[2]").getOrCreate()
+for table, (_, partition) in SCHEMAS.items():
+    if partition:
+        spark.sql(f"ALTER TABLE crypto.{table} SET TBLPROPERTIES ('write.spark.fanout.enabled'='false')")
+spark.stop()
+'@ | docker compose exec -T airflow-scheduler python -
+```
+
 ## Xem lỗi và chạy lại
 
 Mở **Grid → lần chạy → task → Logs**. Tìm `bitcoin_task_failed` để lấy
@@ -87,6 +117,29 @@ Kiểm tra `crypto.pipeline_audit` và các tệp trong bucket `serving`:
 `daily/YYYY-MM-DD.json`, `reports/YYYY-MM-DD.json` và
 `backtests/weekly-YYYY-MM-DD/summary.json`. Chạy lại cùng ngày dùng lại
 các khóa này. Nếu dữ liệu giống hệt, giữ nguyên thời điểm nạp ban đầu.
+
+## Đối soát sau khi DAG thành công
+
+Chạy cùng truy vấn trước và sau khi Clear đúng ngày. Đối chiếu cả số lượng
+bảng và số dòng. Chạy loader độc lập sẽ ghi thêm lịch sử audit. Để đo tính
+lặp lại của DAG cần chạy lại qua Airflow. Xem [lần đo thực tế](integration.md).
+
+```powershell
+@'
+from pyspark.sql import SparkSession
+spark = SparkSession.builder.master("local[2]").getOrCreate()
+spark.conf.set("spark.sql.session.timeZone", "UTC")
+for t in sorted(r.tableName for r in spark.sql("SHOW TABLES IN crypto").collect() if not r.isTemporary):
+    print(t, spark.table("crypto." + t).count())
+spark.sql("SELECT status,count(*),min(rows),max(rows) FROM crypto.pipeline_audit GROUP BY status").show()
+spark.sql("SELECT count(*),count(DISTINCT open_time) FROM crypto.bitcoin").show()
+spark.stop()
+'@ | docker compose exec -T airflow-scheduler python -
+```
+
+Vào BitScope, đối chiếu ngày với `/api/summary`, kiểm tra hai khung nến
+và mở báo cáo ngày mới nhất. Nếu API trả 404, kiểm tra log `export_serving`
+và `generate_report`. Health chỉ kiểm tra khả năng đọc bucket.
 
 ## Kiểm tra không cần bật lịch
 

@@ -4,6 +4,11 @@
 
 ```mermaid
 flowchart LR
+    Binance[Binance Spot REST] -->|BTCUSDT 1m| Scheduler
+    Scheduler -->|Parquet and validation| Raw
+    Scheduler -->|JSON and HTML| Serving
+    Serving --> API[FastAPI and static files]
+    API -->|HTTP :18084| Browser[BitScope]
     User[Developer] -->|UI :18080| Web[Airflow webserver]
     User -->|smoke_test.sh / spark-submit| Master[Spark master]
     Scheduler[Airflow scheduler] -->|SparkSubmitOperator| Master
@@ -22,6 +27,22 @@ flowchart LR
 Every container is attached to the `gr2-network` bridge network. MinIO data,
 Airflow metadata, and Airflow logs use named volumes so a
 normal `docker compose down` does not discard state.
+
+## Luồng dữ liệu
+
+1. Lúc 00:10 UTC, Airflow lấy ngày của logical date. Mỗi trang Binance
+   tối đa 1.000 nến. Tác vụ kiểm tra đủ 1.440 phút trước khi ghi
+   `raw/binance/BTCUSDT/1m/date=YYYY-MM-DD/part-0.parquet`, rồi đọc lại.
+2. Driver Spark chạy trong container gửi job. S3A đọc Parquet của ngày
+   yêu cầu. Iceberg ghi các bảng `lakehouse.crypto` bằng S3FileIO. PostgreSQL
+   lưu con trỏ metadata riêng với cơ sở dữ liệu lịch của Airflow.
+3. Spark tạo nến 5m, 1h, 1d, chỉ báo, mức giá và tín hiệu. Mỗi lần xuất
+   kiểm tra [hợp đồng JSON](api_schema.md) trước khi ghi năm tệp phục vụ web.
+   Nhánh Chủ nhật chạy backtest rồi cập nhật lại kết quả trước khi tạo HTML.
+4. FastAPI chỉ đọc bucket `serving`. Trình duyệt lấy HTML, JS, SVG và
+   API từ cùng nguồn. Dashboard không kết nối trực tiếp với Spark hoặc MinIO.
+   `/api/health` kiểm tra quyền truy cập bucket, có thể trả 200 trước khi
+   có bản xuất hợp lệ. Kiểm tra thêm `/api/summary` và ngày của báo cáo.
 
 ## Decisions
 
@@ -53,6 +74,7 @@ development-only.
 
 | Service | URL | Default login |
 |---|---|---|
+| BitScope | <http://localhost:18084> | none, bound to loopback |
 | Airflow | <http://localhost:18080> | `airflow` / `airflow` |
 | MinIO API | <http://localhost:19000> | `minioadmin` / `minioadmin123` |
 | MinIO console | <http://localhost:19001> | `minioadmin` / `minioadmin123` |
@@ -81,10 +103,11 @@ runtime and remains compatible with Airflow 2.10's Python 3.10 image.
 ```sh
 cp .env.example .env
 make up
-./scripts/smoke_test.sh
+docker compose ps
+make create-tables
 ```
 
-The smoke test creates/replaces `crypto.smoke_test`, reads it back through the
+The separate smoke test creates/replaces `crypto.smoke_test`, reads it back through the
 Iceberg catalog, prints `SMOKE_TEST_ROW_COUNT=3`, and exits non-zero if the
 count differs. Triggering the same job from Airflow is available through the
 manually scheduled `spark_iceberg_smoke_test` DAG.
