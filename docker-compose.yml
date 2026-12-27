@@ -69,6 +69,28 @@ x-spark-common: &spark-common
     - data-platform
 
 services:
+  web:
+    build:
+      context: .
+      dockerfile: src/web/Dockerfile
+    environment:
+      MINIO_ENDPOINT: ${WEB_MINIO_ENDPOINT:-http://minio:9000}
+      AWS_ACCESS_KEY_ID: ${MINIO_ROOT_USER:-minioadmin}
+      AWS_SECRET_ACCESS_KEY: ${MINIO_ROOT_PASSWORD:-minioadmin123}
+    ports:
+      - "127.0.0.1:${WEB_PORT:-18084}:8000"
+    depends_on:
+      minio-init:
+        condition: service_completed_successfully
+    networks:
+      - data-platform
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/api/health', timeout=4)"]
+      interval: 20s
+      timeout: 6s
+      retries: 3
+    restart: unless-stopped
+
   minio:
     image: gr2-minio:${MINIO_VERSION:-RELEASE.2025-04-22T22-12-26Z}
     build:
