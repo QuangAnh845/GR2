@@ -47,7 +47,7 @@ export function spark(values, color, bars = false) {
   return `<svg aria-hidden="true" viewBox="0 0 100 40">${content}</svg>`;
 }
 
-function axes(el, low, high, rows, labels = false, scale = 4) {
+function axes(el, low, high, rows, labels = false, scale = 4, lastPrice = null) {
   const w = el.clientWidth,
     h = el.clientHeight,
     left = 15,
@@ -60,7 +60,9 @@ function axes(el, low, high, rows, labels = false, scale = 4) {
   let grid = '';
   for (let i = 0; i <= scale; i++) {
     const v = low + ((high - low) * i) / scale;
-    grid += line(left, y(v), right, y(v)) + label(right + 8, y(v) + 4, num(v, high - low < 10 ? 2 : 0));
+    grid += line(left, y(v), right, y(v));
+    if (lastPrice === null || Math.abs(y(v) - y(lastPrice)) > 18)
+      grid += label(right + 8, y(v) + 4, num(v, high - low < 10 ? 2 : 0));
   }
   const ticks = Math.min(rows.length, w < 340 ? 3 : w < 500 ? 4 : w < 600 ? 5 : 7);
   for (let j = 0; j < ticks; j++) {
@@ -104,7 +106,7 @@ export function market(root, rows, signals, period, visible) {
   const series = (key) => rows.map((r) => r.indicators[key]);
   const lines = [20, 50, 200].map((n) => series('ema_' + n));
   const domain = rows.flatMap((r) => [r.high, r.low]).concat(...lines.filter((_, i) => visible[i]));
-  const { x, y, step, grid, left, right } = axes(price, ...range(domain), rows, false, 5);
+  const { x, y, step, grid, left, right } = axes(price, ...range(domain), rows, false, 5, last.close);
   let candles = grid;
   const width = Math.min(step * 0.7, 22);
   rows.forEach((r, i) => {
@@ -132,17 +134,31 @@ export function market(root, rows, signals, period, visible) {
   const dates = new Map(
     signals.filter((s) => s.signal !== 'HOLD').map((s) => [s.open_time.slice(0, 10), s.signal]),
   );
-  let count = 0;
+  const markers = [];
   rows.forEach((r, i) => {
     const signal = dates.get(r.open_time.slice(0, 10));
     if (!signal || (period === '1h' && r.open_time.slice(11, 13) !== '23')) return;
-    count++;
     const buy = signal === 'BUY',
-      cy = buy ? y(r.low) + 12 : y(r.high) - 12;
-    candles += `<g transform="translate(${x(i)} ${cy})"><title>${signal} · ${time(r.open_time)}</title><circle r="9" fill="${buy ? green : red}"/>${label(0, 4, buy ? 'B' : 'S', 'middle', 'style="fill:var(--paper);font-weight:bold"')}</g>`;
+      direction = buy ? 1 : -1;
+    const cx = x(i);
+    let cy = y(buy ? r.low : r.high) + direction * 9;
+    // Keep consecutive signals at their exact time and stagger only their height.
+    const near = markers.filter((m) => cx - m.cx < 10);
+    while (near.some((m) => Math.abs(m.cy - cy) < 10)) {
+      cy += direction * 10;
+      if (cy < 6 || cy > price.clientHeight - 6) {
+        cy = y(buy ? r.low : r.high) - direction * 9;
+        while (near.some((m) => Math.abs(m.cy - cy) < 10)) cy -= direction * 10;
+        break;
+      }
+    }
+    markers.push({ cx, cy });
+    candles += `<g transform="translate(${cx} ${cy})"><title>${signal} · ${time(r.open_time)}</title><path transform="scale(1 ${direction})" d="M0 -5L5 4H-5Z" fill="${buy ? green : red}" stroke="var(--paper)" stroke-linejoin="round"/></g>`;
   });
   price.innerHTML = candles;
-  document.querySelector('#markers').textContent = count ? 'B · Mua / S · Bán' : 'Không có lệnh mua/bán';
+  document.querySelector('#markers').textContent = markers.length
+    ? '▲ Mua / ▼ Bán'
+    : 'Không có lệnh mua/bán';
   const a = axes(rsi, 0, 100, rows, false, 2);
   const noData = (el) =>
     label(el.clientWidth / 2, el.clientHeight / 2, 'Chưa đủ nến để tính chỉ báo', 'middle');
