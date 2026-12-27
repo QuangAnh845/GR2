@@ -11,6 +11,8 @@
   --red: #c33451;
   --gold: #945700;
   --violet: #7044c7;
+  --amber: #a55d00;
+  --azure: #1164bf;
   --shadow: 0 2px 6px #14234e06;
 }
 :root.dark {
@@ -26,6 +28,8 @@
   --red: #ff8193;
   --gold: #ffc150;
   --violet: #bc9aff;
+  --amber: #ffb648;
+  --azure: #6fb4ff;
   --shadow: none;
 }
 * {
@@ -371,18 +375,24 @@ aside {
   padding: 14px 0;
   overflow: hidden;
 }
-#market.wide {
-  position: fixed;
-  inset: 2vh 2vw;
-  z-index: 9;
-  overflow: auto;
-  box-shadow: 0 0 0 100vw #0c153566;
+#fullscreen {
+  width: 96vw;
+  max-width: none;
+  max-height: 96dvh;
+  border-radius: 16px;
+  border: none;
+  color: inherit;
+  background: var(--paper);
+  padding: 0;
 }
-body:has(.wide) {
+#fullscreen::backdrop {
+  background: #09152eb3;
+}
+body:has(#fullscreen[open]) {
   overflow: hidden;
 }
-.wide #price-chart {
-  height: 47vh;
+#fullscreen #price-chart {
+  height: max(260px, 96dvh - 480px);
 }
 .chart-head,
 .chart-foot,
@@ -399,6 +409,7 @@ body:has(.wide) {
   display: flex;
 }
 .switch button {
+  min-width: 44px;
   min-height: 44px;
   border-radius: 7px;
   padding: 5px 14px;
@@ -452,7 +463,28 @@ body:has(.wide) {
 }
 #panels {
   position: relative;
-  touch-action: pan-y;
+  touch-action: pan-y pinch-zoom;
+}
+#panels [role='slider'] {
+  cursor: crosshair;
+}
+#panels [role='slider']:focus-visible {
+  outline-offset: -3px;
+}
+#inspect-hint,
+#touch-hint {
+  margin-left: auto;
+}
+.chart-foot #touch-hint {
+  display: none;
+}
+@media (pointer: coarse) {
+  .chart-foot #inspect-hint {
+    display: none;
+  }
+  .chart-foot #touch-hint {
+    display: inline;
+  }
 }
 #panels svg,
 #equity {

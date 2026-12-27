@@ -1,7 +1,7 @@
 const green = 'var(--green)',
   red = 'var(--red)',
   blue = 'var(--blue)';
-export const colors = ['#ed9718', '#8c62ec', '#3188ee'];
+export const colors = ['var(--amber)', 'var(--violet)', 'var(--azure)'];
 const num = (value, d = 2) =>
   value == null
     ? '—'
@@ -62,7 +62,7 @@ function axes(el, low, high, rows, labels = false, scale = 4) {
     const v = low + ((high - low) * i) / scale;
     grid += line(left, y(v), right, y(v)) + label(right + 8, y(v) + 4, num(v, high - low < 10 ? 2 : 0));
   }
-  const ticks = Math.min(rows.length, w < 500 ? 4 : 7);
+  const ticks = Math.min(rows.length, w < 340 ? 3 : w < 500 ? 4 : w < 600 ? 5 : 7);
   for (let j = 0; j < ticks; j++) {
     const index = Math.round((j * (rows.length - 1)) / Math.max(1, ticks - 1)),
       t = rows[index].open_time;
@@ -88,18 +88,18 @@ function range(values) {
 
 export function market(root, rows, signals, period, visible) {
   if (!rows.length) {
-    root.onpointermove = root.onpointerleave = null;
     root.innerHTML = '<p class="empty">Chưa có dữ liệu nến.</p>';
     return;
   }
   const last = rows.at(-1),
     ind = last.indicators;
-  root.innerHTML = `<svg class="plot" id="price-chart" role="img" aria-label="Biểu đồ nến Bitcoin"></svg>
+  root.innerHTML = `<div class="plots"><div role="slider" tabindex="0" aria-label="Nến Bitcoin theo ${period === '1h' ? 'giờ' : 'ngày'}" aria-describedby="inspect-hint" aria-valuemin="1" aria-valuemax="${rows.length}">
+    <svg class="plot" id="price-chart" aria-hidden="true"></svg></div>
     <div class="panel"><div class="legend"><strong>RSI (14)</strong><span style="color:${colors[1]}">${num(ind.rsi_14)}</span></div>
     <svg class="plot" id="rsi" aria-label="RSI"></svg></div>
     <div class="panel"><div class="legend"><strong>MACD (12, 26, 9)</strong><span style="color:${colors[2]}">${num(ind.macd)}</span>
     <span style="color:${colors[0]}">${num(ind.macd_signal)}</span><span class="${ind.macd_hist >= 0 ? 'pos' : 'neg'}">${num(ind.macd_hist)}</span></div>
-    <svg class="plot" id="macd" aria-label="MACD"></svg></div><div class="tip" hidden></div>`;
+    <svg class="plot" id="macd" aria-label="MACD"></svg></div></div><div class="tip" aria-hidden="true" hidden></div>`;
   const [price, rsi, macd] = root.querySelectorAll('svg');
   const series = (key) => rows.map((r) => r.indicators[key]);
   const lines = [20, 50, 200].map((n) => series('ema_' + n));
@@ -110,7 +110,8 @@ export function market(root, rows, signals, period, visible) {
   rows.forEach((r, i) => {
     const color = r.close >= r.open ? green : red;
     candles += line(x(i), y(r.high), x(i), y(r.low), `stroke="${color}" stroke-width="1.25"`);
-    candles += `<rect x="${x(i) - width / 2}" y="${y(Math.max(r.open, r.close))}" width="${width}" height="${Math.max(1.2, Math.abs(y(r.open) - y(r.close)))}" fill="${color}" rx=".65"/>`;
+    const hollow = r.close > r.open && width >= 4;
+    candles += `<rect x="${x(i) - width / 2}" y="${y(Math.max(r.open, r.close))}" width="${width}" height="${Math.max(1.2, Math.abs(y(r.open) - y(r.close)))}" fill="${hollow ? 'var(--paper)' : color}" stroke="${hollow ? color : 'none'}" stroke-width="1.4" rx=".65"/>`;
   });
   lines.forEach((v, i) => {
     if (visible[i]) candles += path(v, x, y, colors[i]);
@@ -125,7 +126,7 @@ export function market(root, rows, signals, period, visible) {
       current + 4,
       num(last.close, price.clientWidth < 500 ? 0 : 2),
       'start',
-      'style="fill:white;font-weight:600"',
+      'style="fill:var(--paper);font-weight:600"',
     );
   // Daily decisions are known only at the closing hour, never at the first hour.
   const dates = new Map(
@@ -138,7 +139,7 @@ export function market(root, rows, signals, period, visible) {
     count++;
     const buy = signal === 'BUY',
       cy = buy ? y(r.low) + 12 : y(r.high) - 12;
-    candles += `<g transform="translate(${x(i)} ${cy})"><title>${signal} · ${time(r.open_time)}</title><circle r="9" fill="${buy ? green : red}"/>${label(0, 4, buy ? 'B' : 'S', 'middle', 'style="fill:white;font-weight:bold"')}</g>`;
+    candles += `<g transform="translate(${x(i)} ${cy})"><title>${signal} · ${time(r.open_time)}</title><circle r="9" fill="${buy ? green : red}"/>${label(0, 4, buy ? 'B' : 'S', 'middle', 'style="fill:var(--paper);font-weight:bold"')}</g>`;
   });
   price.innerHTML = candles;
   document.querySelector('#markers').textContent = count ? 'B · Mua / S · Bán' : 'Không có lệnh mua/bán';
@@ -179,45 +180,90 @@ export function market(root, rows, signals, period, visible) {
     (series('macd').some(Number.isFinite)
       ? path(series('macd'), x, m.y, colors[2]) + path(series('macd_signal'), x, m.y, colors[0])
       : noData(macd));
-  const tip = root.querySelector('.tip');
   for (const el of [price, rsi, macd])
     el.insertAdjacentHTML('beforeend', line(0, 0, 0, el.clientHeight, 'class="cross"'));
-  root.onpointermove = (e) => {
+  inspectCandles(root, rows, x, left, step);
+}
+
+function inspectCandles(root, rows, x, left, step) {
+  const plots = root.querySelector('.plots');
+  const slider = plots.querySelector('[role="slider"]');
+  const tip = root.querySelector('.tip');
+  const crosses = plots.querySelectorAll('.cross');
+  let index = rows.length - 1;
+  function select(i) {
+    index = Math.max(0, Math.min(rows.length - 1, i));
+    const r = rows[index];
+    const fields = [
+      ['Mở', r.open],
+      ['Cao', r.high],
+      ['Thấp', r.low],
+      ['Đóng', r.close],
+      ['Khối lượng', r.volume],
+      ['RSI', r.indicators.rsi_14],
+      ['MACD', r.indicators.macd],
+    ].map(([name, value]) => [name, num(value)]);
+    const stamp = zone(r.open_time) + ' UTC';
+    slider.setAttribute('aria-valuenow', index + 1);
+    slider.setAttribute('aria-valuetext', [stamp, ...fields.map((pair) => pair.join(' '))].join(', '));
+    tip.innerHTML =
+      `<strong>${stamp}</strong>` +
+      fields.map(([k, v]) => `<div class="row"><span>${k}</span>${v}</div>`).join('');
+  }
+  select(index);
+  function show(i, top = 14) {
+    if (i !== index) select(i);
     const box = root.getBoundingClientRect();
-    const i = Math.max(0, Math.min(rows.length - 1, Math.floor((e.clientX - box.left - left) / step)));
-    const r = rows[i];
-    root.querySelectorAll('.cross').forEach((el) => {
+    const center = x(index);
+    crosses.forEach((el) => {
       el.style.visibility = 'visible';
-      el.setAttribute('x1', x(i));
-      el.setAttribute('x2', x(i));
+      el.setAttribute('x1', center);
+      el.setAttribute('x2', center);
     });
     tip.hidden = false;
-    tip.innerHTML =
-      `<strong>${zone(r.open_time)} UTC</strong>` +
-      [
-        ['Mở', r.open],
-        ['Cao', r.high],
-        ['Thấp', r.low],
-        ['Đóng', r.close],
-        ['RSI', r.indicators.rsi_14],
-        ['MACD', r.indicators.macd],
-      ]
-        .map(([k, v]) => `<div class="row"><span>${k}</span>${num(v)}</div>`)
-        .join('');
     tip.style.left =
       Math.max(
         2,
         Math.min(
           box.width - tip.offsetWidth - 2,
-          x(i) + tip.offsetWidth + 20 > box.width ? x(i) - tip.offsetWidth - 12 : x(i) + 12,
+          center + tip.offsetWidth + 20 > box.width ? center - tip.offsetWidth - 12 : center + 12,
         ),
       ) + 'px';
-    tip.style.top =
-      Math.max(0, Math.min(box.height - tip.offsetHeight, e.clientY - box.top - 55)) + 'px';
-  };
-  root.onpointerleave = () => {
+    tip.style.top = Math.max(0, Math.min(box.height - tip.offsetHeight, top)) + 'px';
+  }
+  function hide() {
     tip.hidden = true;
-    root.querySelectorAll('.cross').forEach((el) => (el.style.visibility = 'hidden'));
+    crosses.forEach((el) => (el.style.visibility = 'hidden'));
+  }
+  function point(e) {
+    const box = plots.getBoundingClientRect();
+    show(Math.floor((e.clientX - box.left - left) / step), e.clientY - box.top - 55);
+  }
+  plots.onpointermove = (e) => {
+    if (e.pointerType !== 'touch') point(e);
+  };
+  plots.onpointerleave = (e) => {
+    if (e.pointerType !== 'touch') hide();
+  };
+  plots.onclick = (e) => {
+    slider.focus({ preventScroll: true });
+    point(e);
+  };
+  slider.onfocus = () => show(index);
+  slider.onblur = hide;
+  slider.onkeydown = (e) => {
+    if (e.key === 'Escape') return hide();
+    const keys = {
+      ArrowLeft: index - 1,
+      ArrowRight: index + 1,
+      ArrowUp: index + 1,
+      ArrowDown: index - 1,
+      Home: 0,
+      End: rows.length - 1,
+    };
+    if (!Object.hasOwn(keys, e.key)) return;
+    e.preventDefault();
+    show(keys[e.key]);
   };
 }
 

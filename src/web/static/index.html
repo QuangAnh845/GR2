@@ -79,10 +79,12 @@
               </div>
             </div>
             <div class="legend" id="ema"></div>
-            <div id="panels" aria-label="Giá BTC/USDT và các chỉ báo"></div>
+            <div id="panels"></div>
             <div class="chart-foot">
               <span><i data-icon="clock"></i>UTC</span><span id="candle-count"></span
               ><span id="markers"></span>
+              <span id="inspect-hint">← → Xem từng nến</span>
+              <span id="touch-hint">Chạm để xem nến</span>
             </div>
             <noscript>Bật JavaScript để xem biểu đồ. Không cần tải thư viện bên ngoài.</noscript>
           </article>
@@ -136,5 +138,6 @@
         >
       </footer>
     </main>
+    <dialog id="fullscreen" aria-label="Biểu đồ giá Bitcoin"></dialog>
   </body>
 </html>

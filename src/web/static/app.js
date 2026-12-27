@@ -144,6 +144,7 @@ function draw() {
     })
     .join('');
   text('#candle-count', rows.length + ' nến');
+  $('.chart-foot').hidden = !rows.length;
   text('#markers', '');
   market($('#panels'), rows, data.signals || [], period, visible);
   if (!data.signals) text('#markers', 'Thiếu dữ liệu tín hiệu');
@@ -192,6 +193,7 @@ function reports() {
 }
 
 function navigate() {
+  if ($('#fullscreen').open) expand();
   view = ['overview', 'backtest', 'reports'].find((k) => '#' + k === location.hash) || 'overview';
   document.querySelectorAll('main > section').forEach((s) => (s.hidden = s.id !== view));
   document.querySelectorAll('nav a').forEach((a) => {
@@ -245,11 +247,20 @@ function theme(dark) {
   $('#theme').setAttribute('aria-label', $('#theme').title);
   localStorage.setItem('bitscope-mode', dark ? 'dark' : 'light');
 }
+const dialog = $('#fullscreen');
 function expand() {
-  const open = $('#market').classList.toggle('wide');
+  const open = !dialog.open;
+  if (open) {
+    dialog.append($('#market'));
+    dialog.showModal();
+  } else {
+    dialog.close();
+    $('.columns').prepend($('#market'));
+  }
   $('#expand i').innerHTML = icon(open ? 'close' : 'expand');
   $('#expand').title = open ? 'Thu nhỏ' : 'Phóng to biểu đồ';
   $('#expand').setAttribute('aria-label', $('#expand').title);
+  $('#expand').focus({ preventScroll: true });
   draw();
 }
 theme(localStorage.getItem('bitscope-mode') === 'dark');
@@ -260,9 +271,10 @@ $('.skip').onclick = (e) => {
 $('#theme').onclick = () => theme(!document.documentElement.classList.contains('dark'));
 $('#reload').onclick = load;
 $('#expand').onclick = expand;
-window.addEventListener('keydown', (e) => {
-  if (e.key === 'Escape' && $('#market').classList.contains('wide')) expand();
-});
+dialog.oncancel = (e) => {
+  e.preventDefault();
+  expand();
+};
 $('.switch').onclick = (e) => {
   if (e.target.dataset.period) {
     period = e.target.dataset.period;
