@@ -1,16 +1,17 @@
 :root {
   color-scheme: light;
-  --bg: #f5f7fb;
+  --bg: #f4f7fc;
   --paper: white;
   --text: #152039;
-  --muted: #65738c;
-  --line: #e3e8f1;
-  --blue: #345df5;
+  --muted: #50617a;
+  --line: #dce4ee;
+  --blue: #204cc2;
   --soft: #edf2ff;
-  --green: #029a7e;
-  --red: #e44460;
-  --gold: #b67509;
-  --shadow: 0 2px 5px #14234e04;
+  --green: #007962;
+  --red: #c33451;
+  --gold: #945700;
+  --violet: #7044c7;
+  --shadow: 0 2px 6px #14234e06;
 }
 :root.dark {
   color-scheme: dark;
@@ -22,8 +23,9 @@
   --blue: #85a2ff;
   --soft: #23355c;
   --green: #27c5a3;
-  --red: #ff6882;
+  --red: #ff8193;
   --gold: #ffc150;
+  --violet: #bc9aff;
   --shadow: none;
 }
 * {
@@ -70,9 +72,46 @@ button {
   padding: 0;
 }
 button:focus-visible,
-a:focus-visible {
+a:focus-visible,
+[tabindex='0']:focus-visible {
   outline: 2px solid var(--blue);
   outline-offset: 3px;
+}
+.skip {
+  position: fixed;
+  top: -100px;
+  left: 12px;
+  z-index: 10;
+  background: var(--paper);
+  padding: 10px;
+}
+.skip:focus {
+  top: 12px;
+}
+main:focus {
+  outline: none;
+}
+button,
+a {
+  touch-action: manipulation;
+  transition:
+    background-color 0.16s,
+    color 0.16s,
+    opacity 0.16s;
+}
+button:active,
+a:active,
+button:disabled {
+  opacity: 0.65;
+}
+button:disabled {
+  cursor: wait;
+}
+@media (prefers-reduced-motion: reduce) {
+  button,
+  a {
+    transition: none;
+  }
 }
 small,
 .date,
@@ -169,8 +208,8 @@ nav a[aria-current]:after {
 .icon {
   display: grid;
   place-items: center;
-  height: 35px;
-  width: 35px;
+  height: 44px;
+  width: 44px;
   border: 1px solid var(--line);
   border-radius: 9px;
   color: var(--muted);
@@ -206,7 +245,7 @@ nav a[aria-current]:after {
   gap: 10px;
 }
 .heading {
-  margin: 27px 0 21px;
+  margin: 22px 0 18px;
 }
 .asset {
   gap: 12px;
@@ -263,6 +302,19 @@ article {
   isolation: isolate;
   overflow: hidden;
 }
+#overview .stats article:first-child {
+  --spark: #95deff;
+  --muted: #e0ecff;
+  color: white;
+  background: linear-gradient(110deg, #173993, #2257cb);
+  border-color: transparent;
+}
+#trend-mini {
+  width: 38px;
+  padding: 8px;
+  border-radius: 50%;
+  background: color-mix(in srgb, currentColor 9%, transparent);
+}
 .label {
   font-weight: 500;
 }
@@ -316,7 +368,7 @@ aside {
   gap: 18px;
 }
 #market {
-  padding: 20px 0 14px;
+  padding: 14px 0;
   overflow: hidden;
 }
 #market.wide {
@@ -347,6 +399,7 @@ body:has(.wide) {
   display: flex;
 }
 .switch button {
+  min-height: 44px;
   border-radius: 7px;
   padding: 5px 14px;
   font-size: 13px;
@@ -354,8 +407,8 @@ body:has(.wide) {
   color: var(--muted);
 }
 .switch [aria-pressed='true'] {
-  color: var(--blue);
-  background: var(--paper);
+  color: var(--paper);
+  background: var(--blue);
   box-shadow: 0 1px 4px #19274f1c;
 }
 .legend {
@@ -365,7 +418,19 @@ body:has(.wide) {
   font-size: 12px;
 }
 #ema {
-  margin: 15px 0 10px;
+  margin: 4px 0;
+  column-gap: 12px;
+  row-gap: 4px;
+}
+#ema button {
+  min-height: 44px;
+  border-radius: 8px;
+  padding: 0 6px;
+}
+#ema button:hover,
+.switch button[aria-pressed='false']:hover {
+  background: var(--soft);
+  color: var(--blue);
 }
 .legend button,
 .pill {
@@ -373,8 +438,10 @@ body:has(.wide) {
   font-weight: 500;
 }
 .legend button[aria-pressed='false'] {
-  opacity: 0.45;
   text-decoration: line-through;
+}
+.legend button[aria-pressed='false'] .swatch {
+  background: var(--muted);
 }
 .swatch {
   width: 15px;
@@ -419,7 +486,7 @@ body:has(.wide) {
 }
 .plot text {
   font:
-    11px 'Segoe UI',
+    12px 'Segoe UI',
     Arial,
     sans-serif;
   fill: var(--muted);
@@ -507,10 +574,45 @@ body:has(.wide) {
 #meter .active {
   background: var(--blue);
 }
-#reasons {
+#reasons,
+#pending ul {
   list-style: none;
   padding: 0;
+}
+#reasons:not(:empty) {
   border-top: 1px solid var(--line);
+}
+#pending {
+  background: var(--bg);
+  border-radius: 10px;
+  padding: 14px;
+  margin-top: 14px;
+}
+#pending p {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  font-size: 13px;
+  font-weight: 600;
+}
+#pending ul {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 12px;
+}
+#pending li {
+  background: var(--paper);
+  color: var(--muted);
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  font-size: 12px;
+  padding: 3px 7px;
+}
+.signal-note {
+  color: var(--muted);
+  font-size: 13px;
+  margin-top: 14px;
 }
 #reasons li {
   display: flex;
@@ -542,21 +644,31 @@ body:has(.wide) {
 #levels h2 {
   font-size: 17px;
 }
-#level-data .row {
-  font-size: 13px;
-  margin-top: 13px;
-  align-items: flex-start;
+#distance {
+  margin-top: 6px;
+}
+.level-group {
+  display: grid;
+  grid-template-columns: minmax(68px, 1fr) 2.1fr;
+  border-top: 1px solid var(--line);
+  padding-top: 12px;
+  margin-top: 14px;
+  line-height: 2.2;
 }
 #level-data b {
   font-weight: 600;
   white-space: nowrap;
 }
-.level-numbers {
-  display: grid;
-  grid-template-columns: 1fr;
-  gap: 3px;
+.level-row {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
   text-align: right;
-  font-weight: 550;
+  font-weight: 600;
+  align-items: center;
+}
+.level-row small {
+  font-weight: 500;
 }
 footer {
   font-size: 13px;
@@ -783,10 +895,24 @@ th {
     padding-inline: 13px;
   }
   #ema {
-    gap: 12px;
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 4px;
+    padding-inline: 6px;
+    margin: 10px 0 6px;
   }
-  .legend {
-    font-size: 11px;
+  #ema button {
+    display: grid;
+    grid-template-columns: auto auto;
+    gap: 0 5px;
+    padding: 3px 0;
+    justify-content: center;
+    background: var(--bg);
+  }
+  #ema button span:last-child {
+    grid-column: span 2;
+    color: var(--text);
+    font-weight: 600;
   }
   .switch button {
     padding: 4px 9px;
@@ -795,13 +921,9 @@ th {
   .tools {
     gap: 7px;
   }
-  .tools .icon {
-    height: 31px;
-    width: 31px;
-  }
   .chart-foot {
     gap: 9px;
-    font-size: 11px;
+    flex-wrap: wrap;
   }
   .sub {
     flex-wrap: wrap;
@@ -820,7 +942,7 @@ th {
     margin-top: 2px;
   }
   .plot text {
-    font-size: 10px;
+    font-size: 11px;
   }
   .doc {
     padding: 11px;
@@ -828,6 +950,15 @@ th {
   }
 }
 @media (max-width: 370px) {
+  .switch button {
+    padding-inline: 6px;
+  }
+  .chart-head {
+    gap: 4px;
+  }
+  .level-group {
+    font-size: 13px;
+  }
   nav i,
   .label i {
     display: none;

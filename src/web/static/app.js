@@ -53,7 +53,7 @@ function summary() {
     day?.indicators.ema_200 == null
       ? 'Chưa đủ 200 nến ngày để xác nhận xu hướng dài hạn.'
       : 'Xu hướng theo EMA50 và EMA200';
-  const blue = 'var(--blue)',
+  const blue = 'var(--spark)',
     tone = s?.change_24h_pct < 0 ? 'var(--red)' : 'var(--green)';
   $('#price-mini').innerHTML = spark(
     bars.map((r) => r.close),
@@ -66,17 +66,21 @@ function summary() {
   $('#change-mini').title = 'Biến động từng giờ trong ngày';
   $('#volume-mini').innerHTML = spark(
     bars.map((r) => r.volume),
-    '#8b73ec',
+    'var(--violet)',
     true,
   );
   const trend = s?.trend;
-  $('#trend-mini').innerHTML =
-    trend === 'SIDEWAYS'
-      ? '<svg viewBox="0 0 100 40"><path d="M5 20h85m-12-10 12 10-12 10" stroke="var(--gold)" stroke-width="2" fill="none"/><path d="M5 4h90M5 36h90" stroke="var(--gold)" stroke-dasharray="5 4"/></svg>'
-      : '';
-  $('#trend').className =
-    'stat ' + ({ UPTREND: 'pos', DOWNTREND: 'neg', SIDEWAYS: 'neutral' }[trend] || '');
-  const sig = s?.signal;
+  $('#trend-mini').innerHTML = trend
+    ? icon({ UPTREND: 'trend', DOWNTREND: 'down', SIDEWAYS: 'waves' }[trend])
+    : '';
+  const trendColor = { UPTREND: 'pos', DOWNTREND: 'neg', SIDEWAYS: 'neutral' }[trend] || '';
+  $('#trend').className = 'stat ' + trendColor;
+  $('#trend-mini').className = 'mini ' + trendColor;
+  renderSignal(s?.signal);
+  renderLevels(s);
+}
+
+function renderSignal(sig) {
   $('#decision').className = 'badge ' + (sig?.signal || '');
   $('#decision').innerHTML = sig
     ? `<i>${icon({ HOLD: 'pause', BUY: 'trend', SELL: 'down' }[sig.signal])}</i>${sig.signal}`
@@ -88,26 +92,40 @@ function summary() {
     (_, i) => `<span class="${i < sig.agree_count ? 'active' : ''}"></span>`,
   ).join('');
   const names = ['EMA 20/50', 'EMA 200', 'RSI (14)', 'MACD', 'Bollinger Bands', 'Khối lượng'];
+  const pending = $('#pending ul');
+  pending.replaceChildren();
   $('#reasons').replaceChildren();
   sig?.reasons.forEach((reason, i) => {
     const item = document.createElement('li');
+    if (reason.endsWith(': chưa đủ dữ liệu.')) {
+      item.textContent = reason.split(':')[0];
+      pending.append(item);
+      return;
+    }
     item.innerHTML = `<i>${icon(['trend', 'candles', 'activity', 'bars', 'waves', 'bars'][i] || 'info')}</i><div><strong></strong><span></span></div>`;
     item.querySelector('strong').textContent = names[i] || 'Nhận định';
-    item.querySelector('span').textContent = reason.includes('chưa đủ dữ liệu.')
-      ? 'Chưa đủ dữ liệu'
-      : reason;
+    item.querySelector('span').textContent = reason;
     $('#reasons').append(item);
   });
+  $('#pending').hidden = !pending.childElementCount;
+  $('.signal-note').hidden = !sig;
+}
+
+function renderLevels(s) {
   text('#level-period', s ? (s.levels.interval === '1h' ? '1 giờ' : '1 ngày') + ' · USDT' : '');
+  text('#distance', s ? 'Chênh lệch so với giá đóng cửa' : 'Chưa có dữ liệu vùng giá');
   $('#level-data').innerHTML = s
     ? [
         ['resistance', 'Kháng cự', 'neg'],
         ['support', 'Hỗ trợ', 'pos'],
       ]
-        .map(
-          ([k, n, c]) =>
-            `<div class="row"><b class="${c}">${n}</b><div class="level-numbers">${s.levels[k].map((p) => '<span>' + fmt(p) + '</span>').join('') || 'Chưa xác nhận'}</div></div>`,
-        )
+        .map(([k, n, c]) => {
+          const prices = s.levels[k].map(
+            (p) =>
+              `<div class="level-row"><span>${fmt(p)}</span><small>${pct((p / s.last_price - 1) * 100)}</small></div>`,
+          );
+          return `<div class="level-group"><b class="${c}">${n}</b><div>${prices.join('') || 'Chưa xác nhận'}</div></div>`;
+        })
         .join('')
     : '';
 }
@@ -223,6 +241,8 @@ async function load() {
 function theme(dark) {
   document.documentElement.classList.toggle('dark', dark);
   $('#theme i').innerHTML = icon(dark ? 'sun' : 'moon');
+  $('#theme').title = dark ? 'Chuyển sang giao diện sáng' : 'Chuyển sang giao diện tối';
+  $('#theme').setAttribute('aria-label', $('#theme').title);
   localStorage.setItem('bitscope-mode', dark ? 'dark' : 'light');
 }
 function expand() {
@@ -233,6 +253,10 @@ function expand() {
   draw();
 }
 theme(localStorage.getItem('bitscope-mode') === 'dark');
+$('.skip').onclick = (e) => {
+  e.preventDefault();
+  $('#content').focus();
+};
 $('#theme').onclick = () => theme(!document.documentElement.classList.contains('dark'));
 $('#reload').onclick = load;
 $('#expand').onclick = expand;
