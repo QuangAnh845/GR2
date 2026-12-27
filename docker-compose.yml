@@ -30,6 +30,8 @@ x-airflow-common: &airflow-common
   volumes:
     - ./dags:/opt/airflow/dags:ro
     - ./src/ingest:/opt/spark/src/ingest:ro
+    - ./src/reports:/opt/spark/src/reports:ro
+    - ./docs:/opt/spark/docs:ro
     - ./tests:/opt/spark/tests:ro
     - ./jobs:/opt/spark/jobs:ro
     - ./src/spark_jobs:/opt/spark/src/spark_jobs:ro
@@ -56,6 +58,8 @@ x-spark-common: &spark-common
     AWS_DEFAULT_REGION: us-east-1
     SPARK_NO_DAEMONIZE: "true"
   volumes:
+    - ./src/reports:/opt/spark/src/reports:ro
+    - ./docs:/opt/spark/docs:ro
     - ./jobs:/opt/spark/jobs:ro
     - ./src/spark_jobs:/opt/spark/src/spark_jobs:ro
     - ./src/analytics:/opt/spark/src/analytics:ro

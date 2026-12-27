@@ -29,4 +29,8 @@ RUN curl -fsSL --retry 3 -o /opt/spark/jars/hadoop-aws.jar \
     && curl -fsSL --retry 3 -o /opt/spark/jars/aws-java-sdk-bundle.jar \
       https://repo.maven.apache.org/maven2/com/amazonaws/aws-java-sdk-bundle/1.12.262/aws-java-sdk-bundle-1.12.262.jar
 
+# Match the reporting dependencies available in the Airflow driver.
+COPY src/reports/requirements.txt /tmp/report-requirements.txt
+RUN python3 -m pip install --no-cache-dir -r /tmp/report-requirements.txt
+
 USER spark
