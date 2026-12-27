@@ -1,0 +1,250 @@
+const green = 'var(--green)',
+  red = 'var(--red)',
+  blue = 'var(--blue)';
+export const colors = ['#ed9718', '#8c62ec', '#3188ee'];
+const num = (value, d = 2) =>
+  value == null
+    ? '—'
+    : value.toLocaleString('vi-VN', { minimumFractionDigits: d, maximumFractionDigits: d });
+const time = (value) => {
+  const d = new Date(value);
+  return d.toISOString().slice(8, 10) + '/' + d.toISOString().slice(5, 7);
+};
+const zone = (value) => time(value) + ' ' + value.slice(11, 16);
+const line = (x, y, x2, y2, attrs = 'class="grid"') =>
+  `<line x1="${x}" x2="${x2}" y1="${y}" y2="${y2}" ${attrs}/>`;
+const label = (x, y, text, anchor = 'start', attrs = '') =>
+  `<text x="${x}" y="${y}" text-anchor="${anchor}" ${attrs}>${text}</text>`;
+function path(values, x, y, color, thickness = 1.8) {
+  let d = '';
+  values.forEach((v, i) => {
+    if (v != null) d += (values[i - 1] == null ? 'M' : 'L') + x(i) + ',' + y(v);
+  });
+  return `<path d="${d}" fill="none" stroke="${color}" stroke-linejoin="round" stroke-linecap="round" stroke-width="${thickness}"/>`;
+}
+
+export function spark(values, color, bars = false) {
+  if (!values.length) return '';
+  const low = bars ? 0 : Math.min(...values),
+    high = Math.max(...values);
+  const x = (i) => 2 + (i * 96) / Math.max(1, values.length - 1),
+    y = (v) => 35 - (30 * (v - low)) / (high - low || 1);
+  const area = values.map((v, i) => x(i) + ',' + y(v)).join(' ');
+  const content = bars
+    ? values
+        .map((v, i) =>
+          line(
+            x(i),
+            y(v),
+            x(i),
+            37,
+            `stroke="${color}" stroke-width="2.6" stroke-linecap="round" opacity="${0.45 + (0.55 * v) / (high || 1)}"`,
+          ),
+        )
+        .join('')
+    : `<polygon points="2,40 ${area} 98,40" fill="${color}" opacity=".08"/>` +
+      path(values, x, y, color, 2);
+  return `<svg aria-hidden="true" viewBox="0 0 100 40">${content}</svg>`;
+}
+
+function axes(el, low, high, rows, labels = false, scale = 4) {
+  const w = el.clientWidth,
+    h = el.clientHeight,
+    left = 15,
+    right = w - (w < 500 ? 62 : 82),
+    top = 14,
+    bottom = h - (labels ? 32 : 14);
+  const step = (right - left) / rows.length,
+    x = (i) => left + (i + 0.5) * step;
+  const y = (v) => top + ((high - v) * (bottom - top)) / (high - low);
+  let grid = '';
+  for (let i = 0; i <= scale; i++) {
+    const v = low + ((high - low) * i) / scale;
+    grid += line(left, y(v), right, y(v)) + label(right + 8, y(v) + 4, num(v, high - low < 10 ? 2 : 0));
+  }
+  const ticks = Math.min(rows.length, w < 500 ? 4 : 7);
+  for (let j = 0; j < ticks; j++) {
+    const index = Math.round((j * (rows.length - 1)) / Math.max(1, ticks - 1)),
+      t = rows[index].open_time;
+    grid += line(x(index), top, x(index), bottom);
+    if (labels)
+      grid += label(
+        x(index),
+        h - 8,
+        time(t) + (t.length > 10 && t.slice(11, 16) !== '00:00' ? ' ' + t.slice(11, 13) + 'h' : ''),
+        j === 0 ? 'start' : j === ticks - 1 ? 'end' : 'middle',
+      );
+  }
+  return { x, y, left, right, step, grid, top, bottom };
+}
+
+function range(values) {
+  const v = values.filter(Number.isFinite),
+    min = Math.min(...v),
+    max = Math.max(...v);
+  const pad = Math.max((max - min) * 0.1, Math.abs(max) * 0.0001, 0.01);
+  return [min - pad, max + pad];
+}
+
+export function market(root, rows, signals, period, visible) {
+  if (!rows.length) {
+    root.onpointermove = root.onpointerleave = null;
+    root.innerHTML = '<p class="empty">Chưa có dữ liệu nến.</p>';
+    return;
+  }
+  const last = rows.at(-1),
+    ind = last.indicators;
+  root.innerHTML = `<svg class="plot" id="price-chart" role="img" aria-label="Biểu đồ nến Bitcoin"></svg>
+    <div class="panel"><div class="legend"><strong>RSI (14)</strong><span style="color:${colors[1]}">${num(ind.rsi_14)}</span></div>
+    <svg class="plot" id="rsi" aria-label="RSI"></svg></div>
+    <div class="panel"><div class="legend"><strong>MACD (12, 26, 9)</strong><span style="color:${colors[2]}">${num(ind.macd)}</span>
+    <span style="color:${colors[0]}">${num(ind.macd_signal)}</span><span class="${ind.macd_hist >= 0 ? 'pos' : 'neg'}">${num(ind.macd_hist)}</span></div>
+    <svg class="plot" id="macd" aria-label="MACD"></svg></div><div class="tip" hidden></div>`;
+  const [price, rsi, macd] = root.querySelectorAll('svg');
+  const series = (key) => rows.map((r) => r.indicators[key]);
+  const lines = [20, 50, 200].map((n) => series('ema_' + n));
+  const domain = rows.flatMap((r) => [r.high, r.low]).concat(...lines.filter((_, i) => visible[i]));
+  const { x, y, step, grid, left, right } = axes(price, ...range(domain), rows, false, 5);
+  let candles = grid;
+  const width = Math.min(step * 0.7, 22);
+  rows.forEach((r, i) => {
+    const color = r.close >= r.open ? green : red;
+    candles += line(x(i), y(r.high), x(i), y(r.low), `stroke="${color}" stroke-width="1.25"`);
+    candles += `<rect x="${x(i) - width / 2}" y="${y(Math.max(r.open, r.close))}" width="${width}" height="${Math.max(1.2, Math.abs(y(r.open) - y(r.close)))}" fill="${color}" rx=".65"/>`;
+  });
+  lines.forEach((v, i) => {
+    if (visible[i]) candles += path(v, x, y, colors[i]);
+  });
+  const current = y(last.close),
+    tone = last.close >= last.open ? green : red;
+  candles +=
+    line(left, current, right, current, `stroke="${tone}" stroke-dasharray="4 3"`) +
+    `<rect x="${right}" y="${current - 10}" width="80" height="20" rx="3" fill="${tone}"/>` +
+    label(
+      right + 5,
+      current + 4,
+      num(last.close, price.clientWidth < 500 ? 0 : 2),
+      'start',
+      'style="fill:white;font-weight:600"',
+    );
+  // Daily decisions are known only at the closing hour, never at the first hour.
+  const dates = new Map(
+    signals.filter((s) => s.signal !== 'HOLD').map((s) => [s.open_time.slice(0, 10), s.signal]),
+  );
+  let count = 0;
+  rows.forEach((r, i) => {
+    const signal = dates.get(r.open_time.slice(0, 10));
+    if (!signal || (period === '1h' && r.open_time.slice(11, 13) !== '23')) return;
+    count++;
+    const buy = signal === 'BUY',
+      cy = buy ? y(r.low) + 12 : y(r.high) - 12;
+    candles += `<g transform="translate(${x(i)} ${cy})"><title>${signal} · ${time(r.open_time)}</title><circle r="9" fill="${buy ? green : red}"/>${label(0, 4, buy ? 'B' : 'S', 'middle', 'style="fill:white;font-weight:bold"')}</g>`;
+  });
+  price.innerHTML = candles;
+  document.querySelector('#markers').textContent = count ? 'B · Mua / S · Bán' : 'Không có lệnh mua/bán';
+  const a = axes(rsi, 0, 100, rows, false, 2);
+  const noData = (el) =>
+    label(el.clientWidth / 2, el.clientHeight / 2, 'Chưa đủ nến để tính chỉ báo', 'middle');
+  rsi.innerHTML =
+    a.grid +
+    `<rect x="${left}" y="${a.y(70)}" width="${right - left}" height="${a.y(30) - a.y(70)}" fill="${colors[1]}" opacity=".06"/>` +
+    [30, 70]
+      .map((v) =>
+        line(left, a.y(v), right, a.y(v), 'stroke="#a98adc" stroke-dasharray="4 4" opacity=".7"'),
+      )
+      .join('') +
+    (series('rsi_14').some(Number.isFinite) ? path(series('rsi_14'), x, a.y, colors[1]) : noData(rsi));
+  const m = axes(
+    macd,
+    ...range([0, ...series('macd'), ...series('macd_signal'), ...series('macd_hist')]),
+    rows,
+    true,
+    2,
+  );
+  macd.innerHTML =
+    m.grid +
+    series('macd_hist')
+      .map((v, i) =>
+        v == null
+          ? ''
+          : line(
+              x(i),
+              m.y(0),
+              x(i),
+              m.y(v),
+              `stroke="${v < 0 ? red : green}" stroke-width="${width}" opacity=".7"`,
+            ),
+      )
+      .join('') +
+    (series('macd').some(Number.isFinite)
+      ? path(series('macd'), x, m.y, colors[2]) + path(series('macd_signal'), x, m.y, colors[0])
+      : noData(macd));
+  const tip = root.querySelector('.tip');
+  for (const el of [price, rsi, macd])
+    el.insertAdjacentHTML('beforeend', line(0, 0, 0, el.clientHeight, 'class="cross"'));
+  root.onpointermove = (e) => {
+    const box = root.getBoundingClientRect();
+    const i = Math.max(0, Math.min(rows.length - 1, Math.floor((e.clientX - box.left - left) / step)));
+    const r = rows[i];
+    root.querySelectorAll('.cross').forEach((el) => {
+      el.style.visibility = 'visible';
+      el.setAttribute('x1', x(i));
+      el.setAttribute('x2', x(i));
+    });
+    tip.hidden = false;
+    tip.innerHTML =
+      `<strong>${zone(r.open_time)} UTC</strong>` +
+      [
+        ['Mở', r.open],
+        ['Cao', r.high],
+        ['Thấp', r.low],
+        ['Đóng', r.close],
+        ['RSI', r.indicators.rsi_14],
+        ['MACD', r.indicators.macd],
+      ]
+        .map(([k, v]) => `<div class="row"><span>${k}</span>${num(v)}</div>`)
+        .join('');
+    tip.style.left =
+      Math.max(
+        2,
+        Math.min(
+          box.width - tip.offsetWidth - 2,
+          x(i) + tip.offsetWidth + 20 > box.width ? x(i) - tip.offsetWidth - 12 : x(i) + 12,
+        ),
+      ) + 'px';
+    tip.style.top =
+      Math.max(0, Math.min(box.height - tip.offsetHeight, e.clientY - box.top - 55)) + 'px';
+  };
+  root.onpointerleave = () => {
+    tip.hidden = true;
+    root.querySelectorAll('.cross').forEach((el) => (el.style.visibility = 'hidden'));
+  };
+}
+
+export function equity(el, points) {
+  if (!points.length) return;
+  const rows = points.map((p) => ({ ...p, open_time: p.date }));
+  const { grid, x, y } = axes(el, ...range(points.flatMap((p) => [p.equity, p.buy_hold])), rows, true);
+  el.innerHTML =
+    grid +
+    ['equity', 'buy_hold']
+      .map((key, j) => {
+        const color = j ? colors[0] : blue;
+        return (
+          path(
+            points.map((p) => p[key]),
+            x,
+            y,
+            color,
+            2.5,
+          ) +
+          points
+            .map(
+              (p, i) =>
+                `<circle cx="${x(i)}" cy="${y(p[key])}" r="${points.length < 32 ? 4 : 1.5}" fill="${color}"><title>${p.date} · ${num(p[key])} USDT</title></circle>`,
+            )
+            .join('')
+        );
+      })
+      .join('');
+}
