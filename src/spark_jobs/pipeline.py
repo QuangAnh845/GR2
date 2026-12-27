@@ -1,6 +1,5 @@
 """Airflow Spark entry point for inclusive UTC ranges."""
 import argparse
-import json
 import sys
 from pathlib import Path
 
@@ -14,25 +13,8 @@ from analytics.signals import SignalConfig
 from build_ohlc_indicators import build as build_ohlc
 from build_signals import build as build_signals
 from load_raw_to_iceberg import load_day
-from run_backtest import run, write_json
-
-
-def export_serving(spark, days):
-    daily = spark.sql(f"""
-        SELECT to_date(c.open_time) AS day, struct(c.*) AS candle,
-               struct(i.*) AS indicators, struct(s.*) AS decision, struct(l.*) AS levels
-        FROM crypto.bitcoin_ohlc_1d c
-        JOIN crypto.bitcoin_indicators i ON i.open_time=c.open_time AND i.interval='1d'
-        JOIN crypto.bitcoin_signals s ON s.open_time=c.open_time AND s.interval='1d'
-        JOIN crypto.bitcoin_levels l ON l.open_time=c.open_time AND l.interval='1d'
-        WHERE to_date(c.open_time) BETWEEN DATE '{days[0]}' AND DATE '{days[-1]}'
-        ORDER BY c.open_time
-    """)
-    rows = [json.loads(item) for item in daily.toJSON(use_unicode=True).collect()]
-    if [row["day"] for row in rows] != [str(day) for day in days]:
-        raise ValueError("Expected exactly one complete daily serving record for each requested date")
-    for row in rows:
-        write_json(spark, f"daily/{row['day']}.json", row)
+from run_backtest import run
+from export_serving import export_serving, refresh_backtest
 
 
 def execute(spark, stage, days):
@@ -49,6 +31,7 @@ def execute(spark, stage, days):
         export_serving(spark, days)
     elif stage == "run_backtest":
         run(spark, Config(), as_of=days[-1])
+        refresh_backtest(spark)
     else:
         raise ValueError(f"Unknown Spark stage {stage}")
 

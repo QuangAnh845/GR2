@@ -48,7 +48,11 @@ def validate(start, end):
 
 
 def report(start, end, weekly=False):
+    from src.reports.daily import publish
+    from src.reports.contract import get
+
     with closing(storage()) as client:
+        latest = get(client, "latest_summary.json")["as_of"]
         for day in dates(start, end):
             data = json.loads(read_object(client, "serving", f"daily/{day}.json"))
             summary = dict(date=str(day), close=data["candle"]["close"],
@@ -57,6 +61,8 @@ def report(start, end, weekly=False):
             if weekly:
                 summary["backtest"] = json.loads(read_object(
                     client, "serving", f"backtests/weekly-{day}/summary.json"))
+                data["backtest"] = summary["backtest"]["all"]
+            publish(client, data, latest=str(day) == latest)
             key = f"reports/{day}.json"
             client.put_object(Bucket="serving", Key=key, ContentType="application/json",
                               Body=json.dumps(summary, ensure_ascii=False).encode())
