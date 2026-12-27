@@ -12,7 +12,7 @@ from analytics.backtest import Config
 from analytics.signals import SignalConfig
 from build_ohlc_indicators import build as build_ohlc
 from build_signals import build as build_signals
-from load_raw_to_iceberg import load_day
+from load_raw_to_iceberg import load_days
 from run_backtest import run
 from export_serving import export_serving, refresh_backtest
 
@@ -21,8 +21,7 @@ def execute(spark, stage, days):
     spark.conf.set("spark.sql.session.timeZone", "UTC")
     spark.conf.set("spark.sql.jsonGenerator.ignoreNullFields", "false")
     if stage == "load_raw_to_iceberg":
-        for day in days:
-            load_day(spark, day, scheduled=True)
+        load_days(spark, days, scheduled=True)
     elif stage == "build_ohlc_indicators":
         build_ohlc(spark, days)
     elif stage == "build_signals":
