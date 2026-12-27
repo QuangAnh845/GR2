@@ -22,6 +22,33 @@ formulas. Historical renders use information through each day's close.
 The latest HTML is available at both `latest.html` and `reports/latest.html`.
 Dated copies use `reports/YYYY-MM-DD.html`.
 
+## Web dashboard
+
+Start with `docker compose up -d --build web` from the repository root.
+Visit [BitScope](http://localhost:18084) or set `WEB_PORT` in `.env`.
+The web container uses the internal MinIO endpoint and the Compose credentials.
+Override `WEB_MINIO_ENDPOINT` when running against another MinIO service.
+FastAPI serves the HTML, local SVG charts, JavaScript and API at the same
+origin, so CORS is unnecessary. The browser receives no storage credentials.
+
+| GET | Response |
+| --- | --- |
+| `/api/summary` | `latest_summary.json` |
+| `/api/candles?interval=1h&limit=200` | Last N candles in ascending order. Allowed intervals are 1h (default) and 1d. |
+| `/api/signals?limit=200` | Last N daily signals in ascending order. |
+| `/api/backtest` | `backtest_latest.json`, possibly null |
+| `/api/reports` | Dated HTML reports, newest first. Each URL opens a sandboxed report on the same origin. |
+| `/api/health` | Bucket reachability. See the health definition below. |
+
+Limits default to 200 and must be between 1 and 5000. Missing objects return
+404, invalid parameters 422, malformed exports 502 and storage failures 503.
+Hourly charts mark a daily BUY or SELL on its closing 23:00 UTC candle.
+Missing indicator values are displayed as gaps. No external chart library is required.
+
+Run the API tests in a Python environment with
+`python -m pip install -r src/web/requirements-test.txt` and
+`python -m pytest -q tests/test_web.py`. Storage is mocked.
+
 ## Generate a report
 
 After loading the Iceberg tables and running the indicator and signal jobs,
@@ -67,6 +94,19 @@ python -m pytest -q tests/test_reports.py
     }
   },
   "$defs": {
+    "health": {
+      "type": "object", "additionalProperties": false, "required": ["status", "bucket"],
+      "properties": {"status": {"const": "ok"}, "bucket": {"const": "serving"}}
+    },
+    "reports": {
+      "type": "array", "items": {
+        "type": "object", "additionalProperties": false, "required": ["date", "url"],
+        "properties": {
+          "date": {"type": "string", "format": "date"},
+          "url": {"type": "string", "pattern": "^/reports/[0-9]{4}-[0-9]{2}-[0-9]{2}[.]html$"}
+        }
+      }
+    },
     "signal": {
       "type": "object",
       "additionalProperties": false,
