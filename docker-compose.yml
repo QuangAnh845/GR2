@@ -25,8 +25,14 @@ x-airflow-common: &airflow-common
     AWS_REGION: us-east-1
     AWS_DEFAULT_REGION: us-east-1
     SPARK_CONF_DIR: /opt/spark/conf
+    PYTHONPATH: /opt/spark
+    BITCOIN_CATCHUP: ${BITCOIN_CATCHUP:-false}
   volumes:
     - ./dags:/opt/airflow/dags:ro
+    - ./src/ingest:/opt/spark/src/ingest:ro
+    - ./src/reports:/opt/spark/src/reports:ro
+    - ./docs:/opt/spark/docs:ro
+    - ./tests:/opt/spark/tests:ro
     - ./jobs:/opt/spark/jobs:ro
     - ./src/spark_jobs:/opt/spark/src/spark_jobs:ro
     - ./src/analytics:/opt/spark/src/analytics:ro
@@ -52,6 +58,8 @@ x-spark-common: &spark-common
     AWS_DEFAULT_REGION: us-east-1
     SPARK_NO_DAEMONIZE: "true"
   volumes:
+    - ./src/reports:/opt/spark/src/reports:ro
+    - ./docs:/opt/spark/docs:ro
     - ./jobs:/opt/spark/jobs:ro
     - ./src/spark_jobs:/opt/spark/src/spark_jobs:ro
     - ./src/analytics:/opt/spark/src/analytics:ro
@@ -61,6 +69,28 @@ x-spark-common: &spark-common
     - data-platform
 
 services:
+  web:
+    build:
+      context: .
+      dockerfile: src/web/Dockerfile
+    environment:
+      MINIO_ENDPOINT: ${WEB_MINIO_ENDPOINT:-http://minio:9000}
+      AWS_ACCESS_KEY_ID: ${MINIO_ROOT_USER:-minioadmin}
+      AWS_SECRET_ACCESS_KEY: ${MINIO_ROOT_PASSWORD:-minioadmin123}
+    ports:
+      - "127.0.0.1:${WEB_PORT:-18084}:8000"
+    depends_on:
+      minio-init:
+        condition: service_completed_successfully
+    networks:
+      - data-platform
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/api/health', timeout=4)"]
+      interval: 20s
+      timeout: 6s
+      retries: 3
+    restart: unless-stopped
+
   minio:
     image: gr2-minio:${MINIO_VERSION:-RELEASE.2025-04-22T22-12-26Z}
     build:

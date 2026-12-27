@@ -1,0 +1,27 @@
+{
+  "day": "2025-01-31",
+  "summary": {
+    "as_of": "2025-01-31",
+    "last_price": 101234.5,
+    "change_24h_pct": -1.75,
+    "trend": "UPTREND",
+    "signal": {
+      "rule_version": "v1-T3", "score": 3, "signal": "BUY",
+      "agree_count": 4, "total_rules": 5,
+      "reasons": ["Giá đóng cửa trên EMA200.", "Khối lượng vượt SMA20."]
+    },
+    "levels": {"interval": "1d", "support": [98000.25], "resistance": [105000]}
+  },
+  "candle": {"open": 102500, "high": 103000, "low": 100000, "close": 101234.5, "volume": 23456.789},
+  "indicators": {"ema_200": 97000},
+  "hourly": [
+    {"open_time": "2025-01-31T21:00:00Z", "close": 100000, "indicators": {"ema_20": null}},
+    {"open_time": "2025-01-31T22:00:00Z", "close": 101000, "indicators": {"ema_20": 100500}},
+    {"open_time": "2025-01-31T23:00:00Z", "close": 101234.5, "indicators": {"ema_20": 100700.25}}
+  ],
+  "backtest": {
+    "capital": 10000, "final_equity": 11250, "total_return": 0.125,
+    "buy_hold_return": 0.156, "period_start": "2025-01-01", "period_end": "2025-01-31",
+    "trade_count": 4, "days": 31, "fee": 0.001
+  }
+}

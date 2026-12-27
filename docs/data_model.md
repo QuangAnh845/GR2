@@ -5,6 +5,18 @@ and Parquet with Zstandard compression. Timestamps are UTC. Minute tables
 use hidden `days(open_time)` partitions. Keys below are logical keys, not
 Iceberg uniqueness constraints. The asset is always Binance spot BTCUSDT.
 
+The authoritative DDL is [scripts/create_tables.py](../scripts/create_tables.py).
+Nine tables are used by the pipeline. The three legacy tables are created
+for compatibility and remain empty on a fresh deployment. A standalone smoke
+test may create a separate table outside that set. See the [review counts](integration.md).
+
+New tables explicitly disable Spark fanout writes so that a multi-day merge
+does not keep a Parquet writer open for every active partition. The range
+loader checks the timestamp against each input path's date and merges the
+requested days together. It checks global uniqueness once per batch and
+counts distinct aligned minutes for each day. Failures include exact missing
+timestamps. The audit is committed separately from the merge.
+
 ## crypto.bitcoin
 
 One row per minute, merged by open_time.
@@ -25,7 +37,9 @@ One row per minute, merged by open_time.
 
 ## crypto.pipeline_audit
 
-Append one row per completed post-merge check, including repeated loads.
+Standalone loads append one row per completed post-merge check. Airflow
+records a row only when the latest status or count for that day differs
+or no check exists, so retries do not duplicate the same result.
 A failed check records FAIL and raises with the missing UTC minutes.
 The merge and audit are separate commits. Check failures do not roll back data.
 Input errors before the merge do not create audit rows.
@@ -200,8 +214,10 @@ One decision per (strategy, open_time).
 
 ## crypto.backtest_results
 
-Run after refreshing daily candles and signals. Each invocation appends a
-new run. The defaults below are also the settings used for validation.
+See [backtest assumptions](backtest.md) and [indicator and signal rules](rules.md).
+Run after refreshing daily candles and signals. Each standalone invocation
+appends a new run. Airflow merges by weekly-YYYY-MM-DD and segment using
+only data through that Sunday. The defaults below are also the settings used for validation.
 
 ```powershell
 docker compose exec -T spark-master /opt/spark/bin/spark-submit --master 'local[2]' /opt/spark/src/spark_jobs/run_backtest.py --capital 10000 --fee 0.001 --train-fraction 0.70 --delay-days 1

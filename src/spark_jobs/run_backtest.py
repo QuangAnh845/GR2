@@ -16,11 +16,14 @@ from create_tables import create_tables
 TABLE = "crypto.backtest_results"
 
 
-def read_days(spark):
+def read_days(spark, as_of=None):
     candles = spark.table("crypto.bitcoin_ohlc_1d").select("open_time", "open", "close")
     signals = (spark.table("crypto.bitcoin_signals").where("interval = '1d'")
                .select("open_time", "signal", "rule_version"))
-    rows = (candles.join(signals, "open_time", "full")
+    joined = candles.join(signals, "open_time", "full")
+    if as_of:
+        joined = joined.where(F.to_date("open_time") <= as_of)
+    rows = (joined
             .where("open_time + INTERVAL 1 DAY <= current_timestamp()")
             .orderBy("open_time").withColumn("date", F.to_date("open_time")).collect())
     versions = {r.rule_version for r in rows}
@@ -38,17 +41,19 @@ def write_json(spark, key, values):
     conf.set("fs.s3a.aws.credentials.provider", "com.amazonaws.auth.EnvironmentVariableCredentialsProvider")
     path = spark._jvm.org.apache.hadoop.fs.Path(f"s3a://serving/{key}")
     payload = json.dumps(values, allow_nan=False).encode()
-    stream = path.getFileSystem(conf).create(path, False)
+    stream = path.getFileSystem(conf).create(path, True)
     try:
         stream.write(bytearray(payload))
     finally:
         stream.close()
 
 
-def run(spark, config, source="crypto.bitcoin_signals"):
-    bars, version = read_days(spark)
+def run(spark, config, source="crypto.bitcoin_signals", as_of=None):
+    bars, version = read_days(spark, as_of)
+    if as_of and bars[-1]["date"] != as_of:
+        raise ValueError(f"Missing closing candle for weekly backtest on {as_of}")
     results = backtest(bars, config)
-    run_id = uuid4().hex
+    run_id = f"weekly-{as_of}" if as_of else uuid4().hex
     created = datetime.now(timezone.utc)
     records = []
     print(f"run_id={run_id} rule={version} source={source} config={config}")
@@ -61,7 +66,17 @@ def run(spark, config, source="crypto.bitcoin_signals"):
                             segment=segment, data_source=source, **asdict(config), **metrics,
                             trades=json.dumps(result["trades"], allow_nan=False)))
     table = "lakehouse." + TABLE
-    spark.createDataFrame(records, spark.table(table).schema).writeTo(table).append()
+    frame = spark.createDataFrame(records, spark.table(table).schema)
+    if as_of:
+        from build_ohlc_indicators import merge
+        merge(spark, table, frame, F.col("run_id") == run_id,
+              ["run_id", "segment"], ignore_changes=("created_at",))
+        write_json(spark, f"backtests/{run_id}/summary.json", {
+            r["segment"]: {k: str(v) if k in ("period_start", "period_end") else v
+                           for k, v in r.items() if k not in ("created_at", "trades")}
+            for r in records})
+    else:
+        frame.writeTo(table).append()
     return run_id
 
 

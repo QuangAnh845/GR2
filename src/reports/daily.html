@@ -1,0 +1,87 @@
+<!doctype html>
+<html lang="vi">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Bản tin Bitcoin · {{ summary.as_of|vi_date }}</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#edf1ef;color:#132f34;font:15px/1.55 "Segoe UI",Arial,sans-serif;font-variant-numeric:tabular-nums}
+main{max-width:1000px;background:#fff;margin:28px auto;padding:36px 52px;box-shadow:0 5px 26px #193c3610}
+header,.row,.brand,.legend,footer{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
+header{border-bottom:2px solid #153e41;padding-bottom:18px}.brand{font-weight:750;letter-spacing:1.8px;font-size:13px}
+.coin{background:#ef9024;color:white;width:34px;height:34px;border-radius:50%;line-height:34px;text-align:center;font:bold 25px/34px Arial;transform:rotate(12deg)}
+small,.muted,footer{font-size:13px;color:#506a6e}h1,h2,p{margin:0}h1{font:500 38px/1.18 Georgia,serif;letter-spacing:-1px;margin:23px 0 8px}
+h2{font-size:18px;letter-spacing:-.2px;margin-bottom:10px}h2 span{font-size:13px;font-weight:500;color:#587074;margin-left:6px}
+.price{font-size:42px;letter-spacing:-1.6px;font-weight:700}.unit{font-size:16px;letter-spacing:0;color:#506a6e}
+.change{font-size:16px;color:#006d5d}.negative{color:#ac4039}
+.stats{display:grid;grid-template-columns:repeat(4,1fr);gap:12px;border-block:1px solid #dce5e3;padding:12px 0;margin:14px 0 22px}
+.stats b,.stats small{display:block}.stats b{font-size:18px}.legend{justify-content:flex-start;color:#345457;font-size:13px}
+.line{display:inline-block;width:21px;height:3px;background:#087b70;vertical-align:middle;margin-right:5px}.orange{background:#d27a13}
+svg{width:100%;height:auto;display:block;margin:8px 0}svg text{fill:#536c70;font:13px "Segoe UI",Arial,sans-serif}
+.split{display:grid;grid-template-columns:1.35fr 1fr;gap:30px;border-block:1px solid #dce5e3;padding:22px 0;margin:18px 0}
+.pill{background:#e4f2ef;color:#145f58;display:inline-block;padding:4px 10px;border-radius:5px;font-weight:650}
+ul{padding-left:19px;font-size:14px;margin:12px 0 0}li{margin:3px 0}li::marker{color:#087b70}
+.levels{background:#f3f7f6;padding:18px 22px;border-radius:9px}.levels h2{margin-top:18px}.levels p{margin:4px 0 10px}
+table{width:100%;border-collapse:collapse;margin:12px 0}th,td{padding:9px 12px;text-align:right;border-bottom:1px solid #dce5e3}
+th:first-child,td:first-child{text-align:left}th{background:#edf4f2;font-size:13px;color:#39585b}
+footer{margin-top:20px;border-top:1px solid #dce5e3;padding-top:16px}footer strong{color:#29484c}
+@media screen and (max-width:720px){main{margin:0;padding:22px 16px}.stats{grid-template-columns:1fr 1fr}.price{font-size:34px}.split{grid-template-columns:1fr;gap:16px}.plot{overflow-x:auto}.plot svg{min-width:610px}th,td{padding:7px 4px;font-size:13px}}
+@page{size:A4;margin:10mm}@media print{body{font-size:12px;background:white;print-color-adjust:exact}main{margin:0;padding:0;box-shadow:none}h1{font-size:28px;margin-top:12px}.price{font-size:31px}.split{margin:10px 0;padding:12px 0}.stats{margin:8px 0;padding:6px 0}ul{font-size:12px}header{padding-bottom:8px}section,table,footer{break-inside:avoid}footer{margin-top:10px}}
+</style>
+<main>
+<header><div class="brand"><span class="coin">₿</span> BẢN TIN BITCOIN</div><div>{{ summary.as_of|vi_date }} · UTC</div></header>
+<h1>Bitcoin <span class="unit">BTC / USDT</span></h1>
+<div class="row"><div class="price">{{ summary.last_price|num }} <span class="unit">USDT</span></div>
+{% set delta = summary.change_24h_pct %}
+<strong class="change{{ ' negative' if delta is not none and delta < 0 }}">{{ delta|pct }} <small>trong 24 giờ</small></strong></div>
+<div class="stats">
+<div><small>Mở cửa</small><b>{{ candle.open|num }}</b></div>
+<div><small>Cao nhất</small><b>{{ candle.high|num }}</b></div>
+<div><small>Thấp nhất</small><b>{{ candle.low|num }}</b></div>
+<div><small>Khối lượng (BTC)</small><b>{{ candle.volume|num }}</b></div>
+</div>
+<section>
+<div class="row"><h2>Diễn biến giá <span>{{ bars|length }} nến 1 giờ · UTC</span></h2>
+<div class="legend"><span><i class="line"></i>Giá đóng cửa</span><span><i class="line orange"></i>EMA20</span></div></div>
+{% if chart %}
+<div class="plot"><svg viewBox="0 0 880 260" role="img" aria-label="Giá đóng cửa theo giờ và EMA20, đơn vị USDT">
+<defs><linearGradient id="wash" x2="0" y2="1"><stop stop-color="#079585" stop-opacity=".19"/><stop offset="1" stop-color="#079585" stop-opacity=".01"/></linearGradient></defs>
+{% for y,label in chart.ticks %}<path d="M12 {{ y }}H792" stroke="#dbe6e4" stroke-dasharray="4 4"/><text x="875" y="{{ y+4 }}" text-anchor="end">{{ label }}</text>{% endfor %}
+{% for x,label in chart.labels %}<text x="{{ x }}" y="248" text-anchor="{{ 'start' if loop.first else 'end' if loop.last else 'middle' }}">{{ label }}</text>{% endfor %}
+{% for g in chart.price %}<polygon points="{{ g.start }},220 {{ g.points }} {{ g.end }},220" fill="url(#wash)"/><polyline points="{{ g.points }}" fill="none" stroke="#087b70" stroke-width="2.8" stroke-linejoin="round"/>{% endfor %}
+{% for g in chart.ema %}<polyline points="{{ g.points }}" fill="none" stroke="#d27a13" stroke-width="2.5" stroke-linejoin="round"/>{% endfor %}
+<circle cx="{{ chart.last[0] }}" cy="{{ chart.last[1] }}" r="5" fill="#087b70" stroke="white" stroke-width="2"/>
+</svg></div>
+<p class="muted">EMA20 theo giờ: {{ chart.last_ema|num }} USDT. Đường EMA bắt đầu khi có đủ 20 nến.</p>
+{% else %}<p>Chưa có dữ liệu theo giờ.</p>{% endif %}
+</section>
+{% set sig = summary.signal %}
+<section class="split">
+<div><h2>Tín hiệu ngày <span>{{ sig.rule_version }}</span></h2>
+<p><span class="pill">{{ action[sig.signal] }} · {{ sig.signal }}</span> &nbsp; Điểm {{ sig.score }} · {{ sig.agree_count }}/{{ sig.total_rules }} chỉ báo đồng thuận</p>
+<ul>{% for reason in sig.reasons %}<li>{{ reason }}</li>{% endfor %}</ul></div>
+<div class="levels">
+<b>Xu hướng ngày · {{ trend[summary.trend] }}</b>
+{% if data_short %}<p class="muted">Chưa đủ 200 nến ngày để xác nhận xu hướng dài hạn.</p>{% endif %}
+<h2>Vùng giá quan trọng <span>{{ summary.levels.interval }}</span></h2>
+{% for key,label in [('support','Hỗ trợ'),('resistance','Kháng cự')] %}
+<small>{{ label }} · USDT</small><p><b>{{ summary.levels[key]|map('num')|join(' · ') or 'Chưa xác nhận' }}</b></p>
+{% endfor %}
+{% if summary.levels.support and summary.last_price < summary.levels.support|min %}
+<small>Giá đã đóng cửa dưới tất cả các mức hỗ trợ trên.</small>
+{% elif summary.levels.resistance and summary.last_price > summary.levels.resistance|max %}
+<small>Giá đã đóng cửa trên tất cả các mức kháng cự trên.</small>
+{% endif %}</div>
+</section>
+<section><h2>Kiểm thử chiến lược</h2>
+{% if bt %}
+<p class="muted">{{ bt.period_start|vi_date }} – {{ bt.period_end|vi_date }} · {{ bt.days }} ngày · {{ bt.trade_count }} giao dịch · Phí mỗi chiều {{ (bt.fee*100)|pct|replace('+','') }}</p>
+<table><thead><tr><th>Phương án</th><th>Vốn cuối kỳ (USDT)</th><th>Lợi nhuận</th></tr></thead>
+<tbody><tr><td>Chiến lược</td><td>{{ bt.final_equity|num }}</td><td>{{ (bt.total_return*100)|pct }}</td></tr>
+<tr><td>Mua và nắm giữ</td><td>{{ (bt.capital*(1+bt.buy_hold_return))|num }}</td><td>{{ (bt.buy_hold_return*100)|pct }}</td></tr></tbody></table>
+{% if bt.total_return < bt.buy_hold_return %}<p>Chiến lược có lợi nhuận thấp hơn mua và nắm giữ sau phí.</p>{% endif %}
+{% if not bt.trade_count %}<p>Không có giao dịch nào trong kỳ. Chưa đủ dữ liệu để đánh giá hiệu quả chiến lược.</p>{% endif %}
+{% else %}<p>Chưa có kết quả kiểm thử cho kỳ này.</p>{% endif %}
+</section>
+<footer><span>Nguồn: Binance Spot · BTCUSDT</span><strong>Đây không phải là lời khuyên đầu tư.</strong></footer>
+</main>
+</html>

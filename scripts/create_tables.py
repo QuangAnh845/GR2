@@ -59,10 +59,12 @@ def create_tables(spark):
     spark.sql("CREATE NAMESPACE IF NOT EXISTS crypto")
     for name, (columns, partition) in SCHEMAS.items():
         clause = f"PARTITIONED BY ({partition})" if partition else ""
+        # A long backfill must not hold hundreds of Parquet writers open per task.
         spark.sql(f"""
             CREATE TABLE IF NOT EXISTS crypto.{name} ({columns})
             USING iceberg {clause}
             TBLPROPERTIES ('format-version'='2', 'write.format.default'='parquet',
+                           'write.spark.fanout.enabled'='false',
                            'write.parquet.compression-codec'='zstd')
         """)
 

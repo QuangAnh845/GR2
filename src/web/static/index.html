@@ -1,0 +1,143 @@
+<!doctype html>
+<html lang="vi">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>BitScope · Phân tích Bitcoin</title>
+    <link rel="icon" href="/mark.svg" />
+    <link rel="stylesheet" href="/style.css" />
+    <script type="module" src="/app.js"></script>
+  </head>
+  <body>
+    <a class="skip" href="#content">Đến nội dung chính</a>
+    <header>
+      <div class="wrap top">
+        <a class="brand" href="#overview"
+          ><img src="/mark.svg" alt="" width="34" height="34" />BitScope</a
+        >
+        <nav aria-label="Trang chính">
+          <a href="#overview"><i data-icon="grid"></i>Tổng quan</a>
+          <a href="#backtest"><i data-icon="test"></i>Kiểm thử</a>
+          <a href="#reports"><i data-icon="file"></i>Báo cáo</a>
+        </nav>
+        <div class="actions">
+          <span id="status" role="status">Đang kết nối</span>
+          <button class="icon" id="reload" title="Làm mới dữ liệu" aria-label="Làm mới dữ liệu">
+            <i data-icon="reload"></i>
+          </button>
+          <button class="icon" id="theme" title="Đổi giao diện" aria-label="Đổi giao diện">
+            <i data-icon="moon"></i>
+          </button>
+        </div>
+      </div>
+    </header>
+    <main class="wrap" id="content" tabindex="-1">
+      <div class="heading">
+        <div class="asset">
+          <span class="btc" aria-hidden="true">₿</span>
+          <h1>Bitcoin</h1>
+          <span class="pair">BTC/USDT</span>
+        </div>
+        <div class="date"><i data-icon="calendar"></i><span id="asof">Đang tải dữ liệu…</span></div>
+      </div>
+      <div id="errors" role="alert" hidden></div>
+      <section id="overview">
+        <div class="stats">
+          <article>
+            <div class="label"><i data-icon="wallet"></i>Giá đóng cửa</div>
+            <div class="stat"><b id="price">—</b><small>USDT</small></div>
+            <div class="mini" id="price-mini"></div>
+          </article>
+          <article>
+            <div class="label"><i data-icon="activity"></i>Thay đổi 24h</div>
+            <div class="stat" id="change">—</div>
+            <div class="mini" id="change-mini"></div>
+          </article>
+          <article>
+            <div class="label"><i data-icon="bars"></i>Khối lượng 24h</div>
+            <div class="stat"><b id="volume">—</b><small>BTC</small></div>
+            <div class="mini" id="volume-mini"></div>
+          </article>
+          <article>
+            <div class="label"><i data-icon="trend"></i>Xu hướng ngày</div>
+            <div class="stat" id="trend">—</div>
+            <div class="mini" id="trend-mini"></div>
+          </article>
+        </div>
+        <div class="columns">
+          <article id="market">
+            <div class="chart-head">
+              <h2>Biểu đồ giá</h2>
+              <div class="tools">
+                <div class="switch">
+                  <button data-period="1h" aria-pressed="true">1 giờ</button
+                  ><button data-period="1d" aria-pressed="false">1 ngày</button>
+                </div>
+                <button class="icon" id="expand" title="Phóng to biểu đồ" aria-label="Phóng to biểu đồ">
+                  <i data-icon="expand"></i>
+                </button>
+              </div>
+            </div>
+            <div class="legend" id="ema"></div>
+            <div id="panels"></div>
+            <div class="chart-foot">
+              <span><i data-icon="clock"></i>UTC</span><span id="candle-count"></span
+              ><span id="markers"></span>
+              <span id="inspect-hint">← → Xem từng nến</span>
+              <span id="touch-hint">Chạm để xem nến</span>
+            </div>
+            <noscript>Bật JavaScript để xem biểu đồ. Không cần tải thư viện bên ngoài.</noscript>
+          </article>
+          <aside>
+            <article id="signal">
+              <div class="row">
+                <h2>Tín hiệu ngày</h2>
+                <span class="badge" id="decision">—</span>
+              </div>
+              <div class="row voting"><span id="agree">—</span><span id="score"></span></div>
+              <div id="meter"></div>
+              <ul id="reasons"></ul>
+              <div id="pending" hidden>
+                <p><i data-icon="clock"></i>Chưa đủ dữ liệu nến ngày</p>
+                <ul></ul>
+              </div>
+              <p class="signal-note" hidden>Khối lượng chỉ dùng để xác nhận, không tính vào điểm.</p>
+            </article>
+            <article id="levels">
+              <div class="row">
+                <h2>Vùng giá quan trọng</h2>
+                <small id="level-period"></small>
+              </div>
+              <p id="distance" class="muted"></p>
+              <div id="level-data"></div>
+            </article>
+          </aside>
+        </div>
+      </section>
+      <section id="backtest" hidden>
+        <div class="row sub">
+          <h2>Kiểm thử chiến lược</h2>
+          <span id="period"></span>
+        </div>
+        <div id="performance"></div>
+      </section>
+      <section id="reports" hidden>
+        <article>
+          <div class="row">
+            <h2>Báo cáo Bitcoin hằng ngày</h2>
+            <small id="report-count"></small>
+          </div>
+          <div id="documents"></div>
+        </article>
+      </section>
+      <footer>
+        <i data-icon="info"></i
+        ><span
+          >Đây không phải là lời khuyên đầu tư. Tín hiệu dựa trên quy tắc. Kết quả kiểm thử trong quá khứ
+          không đảm bảo hiệu quả trong tương lai.</span
+        >
+      </footer>
+    </main>
+    <dialog id="fullscreen" aria-label="Biểu đồ giá Bitcoin"></dialog>
+  </body>
+</html>

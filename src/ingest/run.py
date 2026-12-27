@@ -4,6 +4,7 @@ import logging
 import os
 from contextlib import closing
 from datetime import date, timedelta
+from io import BytesIO
 from pathlib import Path
 
 import boto3
@@ -21,10 +22,17 @@ ROOT = Path(__file__).resolve().parents[2]
 def storage():
     env = {**dotenv_values(ROOT / ".env.example"), **dotenv_values(ROOT / ".env"),
            **os.environ}
-    endpoint = env.get("MINIO_ENDPOINT") or f"http://localhost:{env['MINIO_API_PORT']}"
+    endpoint = env.get("MINIO_ENDPOINT")
+    if not endpoint and env.get("SPARK_CONF_DIR"):
+        defaults = Path(env["SPARK_CONF_DIR"]) / "spark-defaults.conf"
+        for line in defaults.read_text().splitlines():
+            if line.strip().startswith("spark.sql.catalog.lakehouse.s3.endpoint "):
+                endpoint = line.split()[1]
+                break
+    endpoint = endpoint or f"http://localhost:{env['MINIO_API_PORT']}"
     return boto3.client("s3", endpoint_url=endpoint, region_name="us-east-1",
-                        aws_access_key_id=env["MINIO_ROOT_USER"],
-                        aws_secret_access_key=env["MINIO_ROOT_PASSWORD"],
+                        aws_access_key_id=env.get("MINIO_ROOT_USER") or env["AWS_ACCESS_KEY_ID"],
+                        aws_secret_access_key=env.get("MINIO_ROOT_PASSWORD") or env["AWS_SECRET_ACCESS_KEY"],
                         config=Config(s3={"addressing_style": "path"}))
 
 
@@ -48,16 +56,31 @@ def validate_day(frame, day):
                 missing_minutes=[minute.isoformat() for minute in missing])
 
 
-def ingest_day(day, client, cross_check=False):
+def same_candles(client, key, payload):
+    """Preserve the original ingestion timestamp on identical Airflow retries."""
+    from pyarrow import ArrowInvalid
+
+    try:
+        with closing(client.get_object(Bucket="raw", Key=key)["Body"]) as obj:
+            previous = pd.read_parquet(BytesIO(obj.read()))
+    except (client.exceptions.NoSuchKey, ArrowInvalid, OSError):
+        return False
+    current = pd.read_parquet(BytesIO(payload))
+    return ("ingested_at" in previous and previous.ingested_at.notna().all()
+            and previous.drop(columns="ingested_at").equals(current.drop(columns="ingested_at")))
+
+
+def ingest_day(day, client, cross_check=False, preserve_unchanged=False):
     frame = fetch_day(day)
     report = validate_day(frame, day)
     prefix = f"binance/BTCUSDT/1m/date={day}/"
     report_key = prefix + "_validation.json"
     if report["valid"]:
-        client.put_object(Bucket="raw", Key=prefix + "part-0.parquet",
-                          Body=frame.to_parquet(engine="pyarrow", index=False,
-                                                coerce_timestamps="us"),
-                          ContentType="application/vnd.apache.parquet")
+        key = prefix + "part-0.parquet"
+        payload = frame.to_parquet(engine="pyarrow", index=False, coerce_timestamps="us")
+        if not preserve_unchanged or not same_candles(client, key, payload):
+            client.put_object(Bucket="raw", Key=key, Body=payload,
+                              ContentType="application/vnd.apache.parquet")
     client.put_object(Bucket="raw", Key=report_key,
                       Body=json.dumps(report).encode(), ContentType="application/json")
     if not report["valid"]:
